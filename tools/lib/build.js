@@ -42,27 +42,63 @@ function compact(progs, { from, to, highlight }) {
   return rows;
 }
 
+/** Guide rows from an earlier build, cut down to the current window. */
+function rewindow(rows, { from, to }) {
+  return (Array.isArray(rows) ? rows : []).filter((r) => Array.isArray(r) && r[1] > from && r[0] < to);
+}
+
+/**
+ * Feeds whose channel list cannot be trusted for "this channel was retired":
+ * empty, or missing more than half of the channels we expect in it. A broken
+ * upstream scrape looks exactly like that, and must not empty the list.
+ */
+function untrustedFeeds(channels, feedChannels) {
+  const expected = new Map();
+  for (const c of channels) {
+    if (!c.guide || !feedChannels.has(c.guide.feed)) { continue; }
+    const e = expected.get(c.guide.feed) || { total: 0, missing: 0 };
+    e.total++;
+    if (!feedChannels.get(c.guide.feed).has(c.guide.id)) { e.missing++; }
+    expected.set(c.guide.feed, e);
+  }
+  const bad = new Set();
+  for (const [feed, e] of expected) {
+    if (!feedChannels.get(feed).size || e.missing * 2 > e.total) { bad.add(feed); }
+  }
+  return bad;
+}
+
 /**
  * curated: parsed data/curated.json
  * progsByFeed: Map(feedName -> Map(channelId -> programme[])) for feeds that downloaded
  * feedChannels: Map(feedName -> Set(channelId)) declared in each downloaded feed
  * deadUrls: Set of stream urls a liveness check found definitely gone
+ * previous: Map(stream url -> guide rows) from the currently published file,
+ *   used for channels whose feed failed or cannot be trusted this time
  */
-function buildOutput(curated, { progsByFeed, feedChannels, deadUrls = new Set(), now, hoursBack = 2, hoursAhead = 24 }) {
+function buildOutput(curated, { progsByFeed, feedChannels, deadUrls = new Set(), previous = new Map(), now, hoursBack = 2, hoursAhead = 24 }) {
   const enabled = curated.genres.filter((g) => g.enabled);
   const order = new Map(enabled.map((g, i) => [g.id, i]));
-  const report = { kept: 0, withGuide: 0, dropped: [], noGuide: [] };
+  const wanted = curated.channels.filter((c) => order.has(c.genre));
+  const untrusted = untrustedFeeds(wanted, feedChannels);
+  const report = { kept: 0, withGuide: 0, reused: 0, dropped: [], noGuide: [], untrusted: [...untrusted] };
+  const window = { from: now - hoursBack * 3600, to: now + hoursAhead * 3600 };
   const channels = [];
-  for (const c of curated.channels) {
-    if (!order.has(c.genre)) { continue; }
+  for (const c of wanted) {
     if (deadUrls.has(c.url)) { report.dropped.push(`${c.name}: stream is gone`); continue; }
     let guide = [];
     if (c.guide) {
-      const declared = feedChannels.get(c.guide.feed);
-      // A provider channel that vanished from its own guide feed has been retired.
-      if (declared && !declared.has(c.guide.id)) { report.dropped.push(`${c.name}: no longer in ${c.guide.feed}`); continue; }
-      const progs = (progsByFeed.get(c.guide.feed) || new Map()).get(c.guide.id) || [];
-      guide = compact(progs, { from: now - hoursBack * 3600, to: now + hoursAhead * 3600, highlight: curated.highlight });
+      const usable = feedChannels.has(c.guide.feed) && !untrusted.has(c.guide.feed);
+      // A provider channel that vanished from its own (healthy) guide feed has been retired.
+      if (usable && !feedChannels.get(c.guide.feed).has(c.guide.id)) { report.dropped.push(`${c.name}: no longer in ${c.guide.feed}`); continue; }
+      if (usable) {
+        const progs = (progsByFeed.get(c.guide.feed) || new Map()).get(c.guide.id) || [];
+        guide = compact(progs, { ...window, highlight: curated.highlight });
+      }
+      if (!guide.length && previous.has(c.url)) {      // feed down, untrusted, or silent for this channel
+        guide = rewindow(previous.get(c.url), window);
+        if (guide.length) { report.reused++; }
+      }
     }
     if (guide.length) { report.withGuide++; } else { report.noGuide.push(c.name); }
     const out = { name: c.name, group: c.genre, url: c.url };
@@ -78,4 +114,4 @@ function buildOutput(curated, { progsByFeed, feedChannels, deadUrls = new Set(),
   };
 }
 
-module.exports = { clip, extraOf, compact, buildOutput };
+module.exports = { clip, extraOf, compact, rewindow, untrustedFeeds, buildOutput };

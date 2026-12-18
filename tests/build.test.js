@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { clip, extraOf, compact, buildOutput } = require('../tools/lib/build');
+const { clip, extraOf, compact, rewindow, untrustedFeeds, buildOutput } = require('../tools/lib/build');
 
 const H = 3600;
 const p = (start, stop, title, more) => Object.assign({ start, stop, title, sub: '', episode: '', desc: '' }, more);
@@ -68,6 +68,63 @@ test('buildOutput orders by genre then name, drops retired and dead, keeps faile
   assert.deepStrictEqual(data.channels[3], { name: 'Zed Reality', group: 'reality', url: 'u1', logo: 'l', country: 'US', guide: [] });
   assert.strictEqual(report.kept, 4);
   assert.strictEqual(report.withGuide, 1);
+  assert.strictEqual(report.reused, 0);
+  assert.deepStrictEqual(report.untrusted, []);
   assert.deepStrictEqual(report.dropped, ['Retired: no longer in F/us', 'Dead Direct: stream is gone']);
   assert.deepStrictEqual(report.noGuide, ['Zed Reality', 'alpha reality', 'Other Feed']);
+});
+
+test('rewindow keeps only well-formed rows inside the window', () => {
+  const rows = [[0, 1 * H, 'old'], [1 * H, 3 * H, 'running'], [5 * H, 6 * H, 'later'], [30 * H, 31 * H, 'far'], 'junk', null];
+  assert.deepStrictEqual(rewindow(rows, { from: 2 * H, to: 24 * H }).map((r) => r[2]), ['running', 'later']);
+  assert.deepStrictEqual(rewindow(undefined, { from: 0, to: H }), []);
+});
+
+test('untrustedFeeds flags empty feeds and feeds missing most expected channels', () => {
+  const chans = [
+    { guide: { feed: 'A', id: '1' } }, { guide: { feed: 'A', id: '2' } }, { guide: { feed: 'A', id: '3' } },
+    { guide: { feed: 'B', id: '1' } }, { guide: { feed: 'B', id: '2' } },
+    { guide: { feed: 'C', id: '1' } }, { guide: { feed: 'D', id: '1' } }, { url: 'no-guide' },
+  ];
+  const feeds = new Map([['A', new Set(['1', '2'])], ['B', new Set(['9'])], ['C', new Set()]]);   // D failed to download
+  assert.deepStrictEqual([...untrustedFeeds(chans, feeds)].sort(), ['B', 'C']);
+});
+
+test('buildOutput never drops channels because a feed is empty or mostly missing', () => {
+  const now = 100 * H;
+  const cur = { title: 'T', highlight: [], genres: [{ id: 'r', title: 'R', enabled: true }], channels: [
+    { name: 'One', genre: 'r', url: 'u1', guide: { feed: 'F', id: 'a' } },
+    { name: 'Two', genre: 'r', url: 'u2', guide: { feed: 'F', id: 'b' } },
+  ] };
+  for (const declared of [new Set(), new Set(['zzz'])]) {
+    const { data, report } = buildOutput(cur, { now, progsByFeed: new Map([['F', new Map()]]), feedChannels: new Map([['F', declared]]) });
+    assert.deepStrictEqual(data.channels.map((c) => c.name), ['One', 'Two']);
+    assert.deepStrictEqual(report.dropped, []);
+    assert.deepStrictEqual(report.untrusted, ['F']);
+  }
+});
+
+test('buildOutput reuses the last published guide when a feed is down or silent', () => {
+  const now = 100 * H;
+  const cur = { title: 'T', highlight: [], genres: [{ id: 'r', title: 'R', enabled: true }], channels: [
+    { name: 'Down', genre: 'r', url: 'u1', guide: { feed: 'DOWN', id: 'a' } },
+    { name: 'Fresh', genre: 'r', url: 'u2', guide: { feed: 'UP', id: 'b' } },
+    { name: 'Silent', genre: 'r', url: 'u3', guide: { feed: 'UP', id: 'c' } },
+  ] };
+  const previous = new Map([
+    ['u1', [[now - 30 * H, now - 29 * H, 'expired', '', '', 0], [now - H, now + H, 'kept from last time', '', '', 1]]],
+    ['u2', [[now - H, now + H, 'stale copy', '', '', 0]]],
+    ['u3', [[now, now + H, 'silent but known', '', '', 0]]],
+  ]);
+  const { data, report } = buildOutput(cur, {
+    now, previous,
+    progsByFeed: new Map([['UP', new Map([['b', [p(now - H, now + H, 'fresh')]]])]]),
+    feedChannels: new Map([['UP', new Set(['b', 'c'])]]),
+  });
+  const guideOf = (n) => data.channels.find((c) => c.name === n).guide.map((r) => r[2]);
+  assert.deepStrictEqual(guideOf('Down'), ['kept from last time']);
+  assert.deepStrictEqual(guideOf('Fresh'), ['fresh']);
+  assert.deepStrictEqual(guideOf('Silent'), ['silent but known']);
+  assert.strictEqual(report.reused, 2);
+  assert.strictEqual(report.withGuide, 3);
 });
