@@ -1,0 +1,15 @@
+{
+  "name": "worldtv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remote-friendly live TV channel browser for older Samsung Tizen TVs",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  }
+}

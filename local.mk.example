@@ -1,0 +1,4 @@
+# Copy to local.mk and adjust.
+TV_IP = 192.168.1.50
+# TIZEN_HOME = $(HOME)/tizen-studio
+# PROFILE = WorldTV

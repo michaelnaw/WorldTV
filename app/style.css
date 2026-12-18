@@ -1,0 +1,32 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #101216; color: #e8eaed;
+  font-family: "SamsungOneUI", "Samsung One", Roboto, Arial, sans-serif; }
+body.playing { background: transparent; }
+#av, #html5video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; }
+body.playing #av.on, body.playing #html5video.on { display: block; }
+#browser { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #101216; }
+body.playing #browser { display: none; }
+#header { height: 100px; padding: 0 60px; line-height: 100px; border-bottom: 2px solid #2a2d33; }
+#title { font-size: 46px; font-weight: bold; color: #64d2ff; }
+#hint { float: right; font-size: 24px; color: #8a8d92; }
+#cols { display: flex; height: 980px; }
+.col { height: 980px; padding: 20px 30px 0 30px; }
+#colCountries { width: 620px; border-right: 2px solid #2a2d33; }
+#colChannels { width: 1300px; }
+.colTitle { height: 60px; line-height: 60px; font-size: 28px; color: #8a8d92; padding-left: 20px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list { height: 880px; overflow: hidden; }
+.row { height: 73px; line-height: 73px; padding: 0 20px; font-size: 32px; border-radius: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; }
+.row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .sub { color: #8a8d92; font-size: 24px; margin-left: 20px; flex-shrink: 0; }
+.row.sel { background: #2a2d33; }
+.col.active .row.sel { background: #64d2ff; color: #101216; }
+.col.active .row.sel .sub { color: #2a586b; }
+.empty { font-size: 30px; color: #8a8d92; padding: 40px 20px; }
+#banner { position: absolute; left: 60px; bottom: 60px; max-width: 1400px; padding: 24px 36px;
+  background: rgba(16,18,22,0.85); border-radius: 14px; display: none; }
+#bannerName { font-size: 44px; font-weight: bold; }
+#bannerInfo { font-size: 26px; color: #b4b8c1; margin-top: 8px; }
+#status { position: absolute; left: 0; right: 0; top: 480px; text-align: center; font-size: 40px;
+  color: #fff; text-shadow: 0 0 8px #000; display: none; }
