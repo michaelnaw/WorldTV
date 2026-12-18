@@ -19,21 +19,58 @@ whose built-in browser is too old for modern web-based channel sites.
 | Lists   | Red             | Add or remove the selected channel as favourite  |
 | Lists   | Green           | Switch the left list: Countries ↔ Categories     |
 | Lists   | Yellow          | Search the current channel list by name          |
+| Lists   | ▶ or INFO       | On a guide channel: open its schedule            |
 | Lists   | BACK            | Clear the search, go left, then exit             |
 | Playing | ▲ ▼ or CH ▲ ▼   | Previous / next channel                          |
 | Playing | OK              | Show the channel banner                          |
+| Playing | ▶ or INFO       | On a guide channel: open its schedule            |
 | Playing | Red             | Add or remove the channel as favourite           |
 | Playing | BACK            | Return to the list                               |
 
-The left list always starts with **★ Favourites** and **All channels**. "All
+The left list always starts with **★ Favourites**, **♥ Reality TV** and **All channels**. "All
 channels" (about 11,500 entries) loads only when you press OK on it; combine it
 with Yellow to search every channel by name. The last list, and the last channel
 per list, are remembered. Favourites are stored on the TV.
 
+## Reality TV section and programme guide
+
+**♥ Reality TV** is a hand-picked list of English-language reality channels with a
+programme guide: every row shows what is on now (with a progress bar) and what is
+next, ▶ opens the channel's schedule for the coming hours, and the banner shows
+now / next while watching. Programmes from the `highlight` list (Love Island,
+Temptation Island) are shown in pink, and Yellow search also matches programme
+titles airing in the next six hours.
+
+How it works:
+
+```
+data/curated.json ──┐
+provider guide feeds ├─ tools/build-data.js ─→ reality.json on GitHub Pages ─→ TV app
+(i.mjh.nz XMLTV)  ──┘   (GitHub Actions, every 3 hours)
+```
+
+- `data/curated.json` is the source of truth: the channels, their genre, and which
+  provider guide feed describes them. Set a genre's `enabled` to `true`/`false` to
+  show or hide a whole group; edit `highlight` to change the pink programmes.
+- `.github/workflows/data.yml` runs `tools/build-data.js` every three hours. It
+  downloads the guide feeds, keeps the next 24 hours for the listed channels, drops
+  channels the provider has retired, and publishes a small `reality.json`.
+- The app downloads that file from `GUIDE_URL` in `app/app.js` and refreshes it
+  every 20 minutes while the section is open.
+- `make data` builds the same file locally into `site/` for inspection.
+
+Good to know: GitHub pauses scheduled workflows in a repository with no activity
+for 60 days. If the guide goes blank, open the repository's *Actions* tab and
+re-enable the "Guide data" workflow (any push also resets the clock).
+
+Guide data and stream links come from the public [i.mjh.nz](https://i.mjh.nz/)
+feeds for the providers' free, ad-supported channels. Channels on Nordic feeds
+carry English audio with burned-in local subtitles and are labelled as such.
+
 ## Requirements
 
 - Tizen Studio CLI tools (`tizen`, `sdb`), by default in `~/tizen-studio`
-- Node.js 22+ (lint and tests only; the app itself has no dependencies)
+- Node.js 22+ (lint, tests and the guide builder; the app itself has no dependencies)
 - `make`
 
 ## One-time setup
@@ -79,8 +116,12 @@ app/            the Tizen web app (this is what gets packaged)
   m3u.js        playlist parser            (unit tested)
   favorites.js  favourites store           (unit tested)
   search.js     channel name filter        (unit tested)
+  guide.js      now / next / schedule      (unit tested)
   app.js        lists, key handling, player
-tests/          Node tests for the three modules above
+data/curated.json     the Reality TV channel list
+tools/build-data.js   builds the published list + guide (run by GitHub Actions)
+tools/lib/            XMLTV parsing and build logic (unit tested)
+tests/          Node tests for all of the above
 scripts/cdp.js  run JavaScript in the app on the TV
 Makefile        build / deploy / debug
 ```

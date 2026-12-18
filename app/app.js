@@ -1,12 +1,18 @@
-/* World TV - remote-friendly browser for the public iptv-org channel lists.
+/* World TV - remote-friendly browser for the public iptv-org channel lists,
+   plus a curated section with a programme guide.
    Written in ES5 on purpose: the 2018 Tizen engine is Chromium 56. */
 (function () {
   'use strict';
 
   var BASE = 'https://iptv-org.github.io/';
-  var VISIBLE = 12;                 // rows per list
+  /* Curated channels + guide, rebuilt every few hours by .github/workflows/data.yml */
+  var GUIDE_URL = 'https://michaelnaw.github.io/WorldTV/reality.json';
+  var GUIDE_MAX_AGE = 20 * 60 * 1000;     // refetch the curated data after 20 minutes
+  var GUIDE_RETRY = 2 * 60 * 1000;        // after a failed refresh, wait this long
+  var SEARCH_HORIZON = 6 * 3600;          // search also matches programmes in the next 6 hours
+  var ROWS = 12, GUIDE_ROWS = 8, SCHED_ROWS = 6;
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27,
-              CH_UP: 427, CH_DOWN: 428, STOP: 413, RED: 403, GREEN: 404, YELLOW: 405,
+              CH_UP: 427, CH_DOWN: 428, STOP: 413, RED: 403, GREEN: 404, YELLOW: 405, INFO: 457,
               IME_DONE: 65376, IME_CANCEL: 65385 };
 
   var safeStorage = {
@@ -15,9 +21,10 @@
   };
   var favs = Favorites.create(safeStorage, 'wtv.favs');
 
-  /* Left list = two fixed entries + countries or categories, depending on mode. */
+  /* Left list = fixed entries + countries or categories, depending on mode. */
   var FIXED = [
     { type: 'fav', key: 'fav', name: '★ Favourites', sub: '' },
+    { type: 'guide', key: 'reality', name: '♥ Reality TV', sub: 'guide' },
     { type: 'all', key: 'all', name: 'All channels', sub: '', path: 'iptv/index.m3u' }
   ];
   var MODES = {
@@ -36,9 +43,14 @@
   var searching = false, wantFocus = false;
   var playing = false, playToken = 0, prepTimer = null, bannerTimer = null, statusTimer = null;
   var loadToken = 0, loadTimer = null, logoTimer = null, leftToken = 0;
+  var guideCache = null, guideWaiters = [];   // guideCache = { at: ms, list: [] }
+  var schedOpen = false, sched = [], si = 0;
   var hasAv = false;
 
   function $(id) { return document.getElementById(id); }
+  function nowSec() { return Math.floor(Date.now() / 1000); }
+  function guideMode() { return loadedKey === 'reality'; }
+  function visible() { return guideMode() ? GUIDE_ROWS : ROWS; }
 
   function get(url, ok, fail) {
     var x = new XMLHttpRequest();
@@ -53,11 +65,12 @@
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function isHttp(u) { return /^https?:\/\//i.test(u || ''); }
+  function setText(el, s) { if (el.textContent !== s) { el.textContent = s; } }
 
-  function windowStart(sel, n) { return Math.max(0, Math.min(sel - Math.floor(VISIBLE / 2), n - VISIBLE)); }
+  function windowStart(sel, n, rows) { return Math.max(0, Math.min(sel - Math.floor(rows / 2), n - rows)); }
 
   function renderLeft() {
-    var start = windowStart(li, left.length), end = Math.min(left.length, start + VISIBLE), html = '', i;
+    var start = windowStart(li, left.length, ROWS), end = Math.min(left.length, start + ROWS), html = '', i;
     for (i = start; i < end; i++) {
       html += '<div class="row' + (i === li ? ' sel' : '') + '"><span class="name">' + esc(left[i].name) +
               '</span><span class="sub">' + esc(left[i].sub) + '</span></div>';
@@ -78,17 +91,33 @@
 
   function makeRow(ch) {
     var row = document.createElement('div');
-    row.innerHTML = '<span class="logo">' + (isHttp(ch.logo) ? '<img data-src="' + esc(ch.logo) + '" alt="">' : '') + '</span>' +
-                    '<span class="star"></span><span class="name">' + esc(ch.name) + '</span><span class="sub">' + esc(channelSub(ch)) + '</span>';
+    var head = '<span class="logo">' + (isHttp(ch.logo) ? '<img data-src="' + esc(ch.logo) + '" alt="">' : '') + '</span><span class="star"></span>';
+    if (ch.guide) {     // two-line row: name, what's on now with a progress bar, and what's next
+      row.isGuide = true;
+      row.innerHTML = head + '<span class="gmain"><span class="name">' + esc(ch.name) +
+                      (ch.subs ? '<small>' + esc(ch.subs) + ' subtitles</small>' : '') +
+                      '</span><span class="now"></span><span class="bar"><i></i></span></span><span class="gnext"></span>';
+    } else {
+      row.innerHTML = head + '<span class="name">' + esc(ch.name) + '</span><span class="sub">' + esc(channelSub(ch)) + '</span>';
+    }
     return row;
   }
 
+  function updateGuideRow(row, ch, t) {
+    var nn = Guide.nowNext(ch.guide, t), main = row.children[2], now = main.children[1], next = row.children[3];
+    setText(now, nn.now ? Guide.titleOf(nn.now) : 'No guide information');
+    now.className = 'now' + (nn.now && nn.now[5] ? ' hl' : '');
+    main.children[2].firstChild.style.width = (nn.now ? Guide.progress(nn.now, t) : 0) + '%';
+    setText(next, nn.next ? Guide.hhmm(nn.next[0]) + '  ' + Guide.titleOf(nn.next) : '');
+    next.className = 'gnext' + (nn.next && nn.next[5] ? ' hl' : '');
+  }
+
   function renderChannels() {
-    var el = $('listChannels'), i, key, row, pos;
+    var el = $('listChannels'), rows = visible(), t = nowSec(), i, key, row, pos;
     clearTimeout(logoTimer);
     if (channels !== rowsFor || !channels.length) { rowCache = {}; rowsFor = channels; el.innerHTML = ''; }
     if (!channels.length) { el.innerHTML = '<div class="empty">' + esc(channelsEmptyText) + '</div>'; return; }
-    var start = windowStart(chi, channels.length), end = Math.min(channels.length, start + VISIBLE);
+    var start = windowStart(chi, channels.length, rows), end = Math.min(channels.length, start + rows);
     for (key in rowCache) {
       if (key < start || key >= end) { el.removeChild(rowCache[key]); delete rowCache[key]; }
     }
@@ -97,8 +126,9 @@
       if (!row) { row = rowCache[i] = makeRow(channels[i]); }
       pos = el.children[i - start];
       if (pos !== row) { el.insertBefore(row, pos || null); }
-      row.className = 'row' + (i === chi ? ' sel' : '');
-      row.children[1].textContent = favs.has(channels[i].url) ? '★' : '';
+      row.className = 'row' + (row.isGuide ? ' g' : '') + (i === chi ? ' sel' : '');
+      setText(row.children[1], favs.has(channels[i].url) ? '★' : '');
+      if (row.isGuide) { updateGuideRow(row, channels[i], t); }
     }
     // New logos load only once the selection has rested, so fast scrolling stays cheap.
     logoTimer = setTimeout(loadLogos, 350);
@@ -122,9 +152,11 @@
     $('colChannels').className = 'col' + (focus === 'channels' ? ' active' : '');
     $('leftTitle').textContent = MODES[mode].title;
     $('modeHint').textContent = MODES[mode].other;
+    $('guideHint').style.display = guideMode() ? 'inline' : 'none';
     renderLeft();
     renderChannels();
     var item = left[li], t = item ? item.name : 'Channels';
+    if (guideMode() && channels[chi] && channels[chi].group) { t += ' · ' + channels[chi].group; }
     if (query) { t += ' · “' + query + '”'; }
     if (channels.length) { t += ' · ' + (chi + 1) + ' / ' + channels.length; }
     $('channelsTitle').textContent = t;
@@ -190,12 +222,14 @@
 
   /* ---------- channels ---------- */
 
+  function guideText(ch) { return Guide.searchText(ch.guide, nowSec(), SEARCH_HORIZON); }
+
   function applyFilter(keepUrl) {
     var i;
-    channels = Search.filter(loaded, query);
+    channels = Search.filter(loaded, query, guideMode() ? guideText : null);
     chi = 0;
     if (keepUrl) { for (i = 0; i < channels.length; i++) { if (channels[i].url === keepUrl) { chi = i; break; } } }
-    if (!channels.length && loaded.length && query) { channelsEmptyText = 'No channel name matches “' + query + '”'; }
+    if (!channels.length && loaded.length && query) { channelsEmptyText = 'Nothing matches “' + query + '”'; }
   }
 
   function channelsReady(item, list, emptyText) {
@@ -208,6 +242,42 @@
     render();
   }
 
+  /* Downloads the curated list + guide. Concurrent callers share one request;
+     each gets the parsed list, or null when the download or the data is bad. */
+  function fetchGuide(done) {
+    guideWaiters.push(done);
+    if (guideWaiters.length > 1) { return; }
+    function finish(list) {
+      var waiters = guideWaiters, i;
+      guideWaiters = [];
+      if (list) { guideCache = { at: Date.now(), list: list }; }
+      else if (guideCache) { guideCache.at = Date.now() - GUIDE_MAX_AGE + GUIDE_RETRY; }
+      for (i = 0; i < waiters.length; i++) { waiters[i](list); }
+    }
+    // The query string only defeats the TV's own HTTP cache; it changes every five minutes.
+    get(GUIDE_URL + '?t=' + Math.floor(Date.now() / 300000), function (text) { finish(Guide.parse(text)); }, function () { finish(null); });
+  }
+
+  function guideFresh() { return !!guideCache && Date.now() - guideCache.at < GUIDE_MAX_AGE; }
+
+  function loadGuide(item) {
+    if (guideFresh()) { channelsReady(item, guideCache.list, 'This list is empty'); return; }
+    var token = ++loadToken;
+    channelsEmptyText = 'Loading…';
+    render();
+    fetchGuide(function (list) {
+      if (token !== loadToken) { return; }
+      list = list || (guideCache && guideCache.list);     // fall back to the last good copy
+      if (!list) {
+        wantFocus = false;
+        channelsEmptyText = 'Could not load this list (network error). Press OK to retry.';
+        render();
+        return;
+      }
+      channelsReady(item, list, 'This list is empty');
+    });
+  }
+
   /* force=true means the user pressed OK; the big "All channels" list only loads then. */
   function loadChannels(force) {
     var item = left[li];
@@ -218,6 +288,7 @@
       channelsReady(item, favs.list(), 'No favourites yet. Press the red button on a channel to add it.');
       return;
     }
+    if (item.type === 'guide') { loadGuide(item); return; }
     if (item.type === 'all' && !force) {
       channelsEmptyText = 'Press OK to load every channel (a large list, takes a few seconds). Then use the yellow button to search it.';
       render();
@@ -257,6 +328,23 @@
     render();
   }
 
+  /* Every 30 seconds while the curated list is on screen: move the progress
+     bars and "now / next" along, and quietly fetch newer data when it is due. */
+  function tick() {
+    if (playing || searching || schedOpen || !guideMode()) { return; }
+    if (!guideFresh()) {
+      var token = loadToken;
+      fetchGuide(function (list) {
+        if (!list || token !== loadToken || !guideMode() || playing || searching || schedOpen) { return; }
+        var keep = channels[chi] ? channels[chi].url : null;
+        loaded = list;
+        applyFilter(keep);
+        render();
+      });
+    }
+    renderChannels();
+  }
+
   /* ---------- search ---------- */
 
   function startSearch() {
@@ -292,6 +380,37 @@
     render();
   }
 
+  /* ---------- schedule overlay ---------- */
+
+  function renderSchedule() {
+    var start = Math.max(0, Math.min(si - 1, sched.length - SCHED_ROWS)), end = Math.min(sched.length, start + SCHED_ROWS);
+    var t = nowSec(), html = '', i, p;
+    for (i = start; i < end; i++) {
+      p = sched[i];
+      html += '<div class="srow' + (i === si ? ' sel' : '') + (p[5] ? ' hl' : '') + '"><span class="stime">' +
+              Guide.hhmm(p[0]) + ' – ' + Guide.hhmm(p[1]) + (p[0] <= t ? '<small>On now</small>' : '') +
+              '</span><span class="sbody"><span class="stitle">' + esc(Guide.titleOf(p)) + '</span><span class="sdesc">' + esc(p[4]) + '</span></span></div>';
+    }
+    $('schedList').innerHTML = html;
+  }
+
+  function openSchedule() {
+    var ch = channels[chi];
+    if (!ch || !ch.guide) { return; }
+    sched = Guide.upcoming(ch.guide, nowSec());
+    if (!sched.length) { showStatus('No guide information for this channel', 2000); return; }
+    si = 0;
+    schedOpen = true;
+    $('schedTitle').textContent = ch.name;
+    $('sched').style.display = 'block';
+    renderSchedule();
+  }
+
+  function closeSchedule() {
+    schedOpen = false;
+    $('sched').style.display = 'none';
+  }
+
   /* ---------- player ---------- */
 
   function showStatus(text, ms) {
@@ -303,11 +422,19 @@
   }
 
   function showBanner() {
-    var ch = channels[chi], logo = $('bannerLogo');
+    var ch = channels[chi], logo = $('bannerLogo'), nn;
     if (!ch) { return; }
     $('bannerName').textContent = (favs.has(ch.url) ? '★ ' : '') + ch.name;
-    $('bannerInfo').textContent = [ch.country, ch.group, (chi + 1) + ' / ' + channels.length].filter(function (s) { return s; }).join(' · ') +
-      '   (▲▼ channel · red favourite · BACK list)';
+    if (ch.guide && ch.guide.length) {
+      nn = Guide.nowNext(ch.guide, nowSec());
+      $('bannerInfo').textContent = nn.now ? 'Now   ' + Guide.titleOf(nn.now) + '   (until ' + Guide.hhmm(nn.now[1]) + ')' : 'No guide information right now';
+      $('bannerNext').textContent = nn.next ? 'Next   ' + Guide.hhmm(nn.next[0]) + '   ' + Guide.titleOf(nn.next) : '';
+      $('bannerHint').textContent = '▲▼ channel · ▶ schedule · red favourite · BACK list';
+    } else {
+      $('bannerInfo').textContent = [ch.country, ch.group, (chi + 1) + ' / ' + channels.length].filter(function (s) { return s; }).join(' · ');
+      $('bannerNext').textContent = '';
+      $('bannerHint').textContent = '▲▼ channel · red favourite · BACK list';
+    }
     logo.style.display = 'none';
     if (isHttp(ch.logo)) {
       logo.onload = function () { logo.style.display = 'block'; };
@@ -316,7 +443,7 @@
     }
     $('banner').style.display = 'flex';
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(function () { $('banner').style.display = 'none'; }, 5000);
+    bannerTimer = setTimeout(function () { $('banner').style.display = 'none'; }, 6000);
   }
 
   function screensaver(on) {
@@ -390,6 +517,7 @@
     playToken++;
     playing = false;
     closePlayer();
+    closeSchedule();
     screensaver(true);
     $('av').className = ''; $('html5video').className = '';
     $('banner').style.display = 'none';
@@ -439,17 +567,26 @@
     try { tizen.application.getCurrentApplication().exit(); } catch (e) { /* not on a TV */ }
   }
 
+  function onScheduleKey(k) {
+    if (k === KEY.UP) { si = clamp(si - 1, sched.length); renderSchedule(); }
+    else if (k === KEY.DOWN) { si = clamp(si + 1, sched.length); renderSchedule(); }
+    else if (k === KEY.ENTER) { closeSchedule(); if (!playing) { play(); } }
+    else if (k === KEY.BACK || k === KEY.ESC || k === KEY.LEFT || k === KEY.INFO) { closeSchedule(); }
+  }
+
   function onKey(e) {
     var k = e.keyCode;
     if (searching) {
       if (k === KEY.IME_DONE || k === KEY.IME_CANCEL || k === KEY.ENTER || k === KEY.BACK) { endSearch(); e.preventDefault(); }
       return;
     }
+    if (schedOpen) { onScheduleKey(k); e.preventDefault(); return; }
     if (playing) {
       if (k === KEY.BACK || k === KEY.ESC || k === KEY.STOP) { stop(); }
       else if (k === KEY.UP || k === KEY.CH_UP) { zap(-1); }
       else if (k === KEY.DOWN || k === KEY.CH_DOWN) { zap(1); }
       else if (k === KEY.ENTER) { showBanner(); }
+      else if (k === KEY.RIGHT || k === KEY.INFO) { openSchedule(); }
       else if (k === KEY.RED) { toggleFavourite(); showBanner(); }
       e.preventDefault();
       return;
@@ -457,10 +594,11 @@
     switch (k) {
       case KEY.UP: move(-1); break;
       case KEY.DOWN: move(1); break;
-      case KEY.CH_UP: move(-VISIBLE); break;
-      case KEY.CH_DOWN: move(VISIBLE); break;
+      case KEY.CH_UP: move(-visible()); break;
+      case KEY.CH_DOWN: move(visible()); break;
       case KEY.LEFT: focus = 'left'; render(); break;
-      case KEY.RIGHT: if (focus === 'left') { activateLeft(); } break;
+      case KEY.RIGHT: if (focus === 'left') { activateLeft(); } else { openSchedule(); } break;
+      case KEY.INFO: if (focus === 'channels') { openSchedule(); } break;
       case KEY.ENTER: if (focus === 'left') { activateLeft(); } else { play(); } break;
       case KEY.RED: toggleFavourite(); break;
       case KEY.GREEN: switchMode(); break;
@@ -477,13 +615,14 @@
 
   function init() {
     hasAv = !!(window.webapis && webapis.avplay);
-    ['ChannelUp', 'ChannelDown', 'MediaStop', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow'].forEach(function (name) {
+    ['ChannelUp', 'ChannelDown', 'MediaStop', 'Info', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow'].forEach(function (name) {
       try { tizen.tvinputdevice.registerKey(name); } catch (e) { /* not on a TV */ }
     });
     document.addEventListener('keydown', onKey);
     $('search').addEventListener('input', onSearchInput);
     $('search').addEventListener('blur', endSearch);
     document.addEventListener('visibilitychange', function () { if (document.hidden && playing) { stop(); } });
+    setInterval(tick, 30000);
     loadLeft();
   }
 

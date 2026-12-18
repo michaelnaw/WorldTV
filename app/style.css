@@ -34,10 +34,48 @@ body.searching #hint { display: none; }
 .col.active .row.sel .sub { color: #2a586b; }
 .col.active .row.sel .star { color: #101216; }
 .empty { font-size: 30px; line-height: 44px; color: #8a8d92; padding: 40px 20px; white-space: normal; }
+/* guide rows: two lines with now / next */
+.row.g { height: 110px; line-height: 1.25; align-items: center; }
+.row.g .logo { height: 110px; }
+.row.g .logo img { max-height: 76px; }
+.row.g .star { line-height: 110px; }
+.gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.gmain .name { flex: none; font-size: 31px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gmain .name small { font-size: 20px; font-weight: normal; color: #8a8d92; margin-left: 16px; }
+.gmain .now { font-size: 25px; color: #b4b8c1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.gmain .bar { display: block; height: 4px; margin-top: 8px; background: #3a3d44; border-radius: 2px; }
+.gmain .bar i { display: block; height: 4px; width: 0; background: #64d2ff; border-radius: 2px; }
+.gnext { width: 440px; flex-shrink: 0; margin-left: 36px; font-size: 24px; color: #8a8d92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl { color: #ff8cc0 !important; }
+.col.active .row.sel .gmain .now, .col.active .row.sel .gnext, .col.active .row.sel .gmain .name small { color: #2a586b; }
+.col.active .row.sel .bar { background: #2a586b; }
+.col.active .row.sel .bar i { background: #101216; }
+.col.active .row.sel .hl { color: #a3004c !important; }
+#guideHint { display: none; color: #ff8cc0; margin-right: 10px; }
+
+/* schedule overlay */
+#sched { display: none; position: absolute; left: 330px; top: 110px; width: 1260px; height: 880px; padding: 30px 40px;
+  background: rgba(16,18,22,0.96); border: 2px solid #2a2d33; border-radius: 20px; }
+#schedTitle { height: 70px; line-height: 70px; font-size: 40px; font-weight: bold; color: #64d2ff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#schedList { height: 696px; overflow: hidden; }
+.srow { height: 116px; padding: 14px 20px; border-radius: 10px; display: flex; }
+.srow.sel { background: #2a2d33; }
+.stime { width: 220px; flex-shrink: 0; font-size: 30px; color: #b4b8c1; }
+.stime small { display: block; font-size: 22px; color: #64d2ff; margin-top: 6px; }
+.sbody { flex: 1; min-width: 0; }
+.stitle { display: block; font-size: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdesc { display: block; font-size: 23px; color: #8a8d92; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow.hl .stitle { color: #ff8cc0; }
+#schedHint { height: 50px; line-height: 50px; font-size: 24px; color: #8a8d92; text-align: center; }
+
 #banner { position: absolute; left: 60px; bottom: 60px; max-width: 1500px; padding: 24px 36px;
   background: rgba(16,18,22,0.85); border-radius: 14px; display: none; align-items: center; }
 #bannerLogo { max-width: 160px; max-height: 90px; margin-right: 32px; display: none; }
 #bannerName { font-size: 44px; font-weight: bold; }
-#bannerInfo { font-size: 26px; color: #b4b8c1; margin-top: 8px; }
+#bannerInfo { font-size: 28px; color: #e8eaed; margin-top: 8px; }
+#bannerNext { font-size: 26px; color: #b4b8c1; margin-top: 4px; }
+#bannerHint { font-size: 22px; color: #8a8d92; margin-top: 10px; }
+#bannerInfo, #bannerNext { max-width: 1200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #status { position: absolute; left: 0; right: 0; top: 480px; text-align: center; font-size: 40px;
   color: #fff; text-shadow: 0 0 8px #000; display: none; }
