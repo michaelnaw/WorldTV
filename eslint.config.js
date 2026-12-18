@@ -4,19 +4,19 @@ const js = require('@eslint/js');
 const globals = require('globals');
 
 module.exports = [
-  { ignores: ['build/', 'node_modules/'] },
+  { ignores: ['build/', 'site/', 'node_modules/'] },
   js.configs.recommended,
   {
     files: ['app/**/*.js'],
     languageOptions: {
       ecmaVersion: 5,
       sourceType: 'script',
-      globals: { ...globals.browser, tizen: 'readonly', webapis: 'readonly', M3U: 'readonly', Favorites: 'readonly', Search: 'readonly', module: 'writable' }
+      globals: { ...globals.browser, tizen: 'readonly', webapis: 'readonly', M3U: 'readonly', Favorites: 'readonly', Search: 'readonly', Guide: 'readonly', module: 'writable' }
     },
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }], 'no-unused-vars': ['error', { caughtErrors: 'none' }] }
   },
   {
-    files: ['tests/**/*.js', 'scripts/**/*.js', 'eslint.config.js'],
+    files: ['tests/**/*.js', 'scripts/**/*.js', 'tools/**/*.js', 'eslint.config.js'],
     languageOptions: { ecmaVersion: 2022, sourceType: 'commonjs', globals: globals.node }
   }
 ];

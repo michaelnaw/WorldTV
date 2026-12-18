@@ -12,7 +12,7 @@ SDB    := $(TIZEN_HOME)/tools/sdb
 TARGET := $(TV_IP):26101
 WGT    := build/WorldTV.wgt
 
-.PHONY: help deps lint test check build connect install run debug deploy clean
+.PHONY: help deps lint test check build connect install run debug deploy data clean
 
 help:
 	@echo "make deps     - install dev tools (eslint)"
@@ -20,6 +20,7 @@ help:
 	@echo "make build    - package build/WorldTV.wgt"
 	@echo "make deploy   - check, build, install and launch on the TV"
 	@echo "make debug    - launch on the TV with the remote inspector; prints the port"
+	@echo "make data     - build site/reality.json (curated list + guide) locally"
 	@echo "make clean    - remove build output"
 
 deps:
@@ -58,5 +59,9 @@ debug: connect
 
 deploy: check install run
 
+# The published copy is built by .github/workflows/data.yml; this is for local inspection.
+data:
+	node tools/build-data.js site
+
 clean:
-	rm -rf build
+	rm -rf build site

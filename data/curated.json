@@ -1,0 +1,52 @@
+{
+  "title": "Reality TV",
+  "highlight": [
+    "Love Island",
+    "Temptation Island"
+  ],
+  "genres": [
+    {
+      "id": "islands",
+      "title": "Love & Temptation Island",
+      "enabled": true
+    },
+    {
+      "id": "reality",
+      "title": "Reality & dating",
+      "enabled": true
+    }
+  ],
+  "channels": [
+    {
+      "name": "World of Love Island",
+      "genre": "islands",
+      "url": "https://jmp2.uk/plu-69699b6d23ea437206f4a036.m3u8",
+      "country": "US",
+      "guide": {
+        "feed": "PlutoTV/us",
+        "id": "69699b6d23ea437206f4a036"
+      }
+    },
+    {
+      "name": "Temptation Island USA",
+      "genre": "islands",
+      "url": "https://jmp2.uk/plu-6ac36077c3565bfc323e6fcb.m3u8",
+      "country": "SE",
+      "subs": "Swedish",
+      "guide": {
+        "feed": "PlutoTV/se",
+        "id": "6ac36077c3565bfc323e6fcb"
+      }
+    },
+    {
+      "name": "World Of Love Island (Roku)",
+      "genre": "islands",
+      "url": "https://jmp2.uk/rok-dacd8aab4ff68232ed9d452aa706e2e6.m3u8",
+      "country": "US",
+      "guide": {
+        "feed": "Roku/all",
+        "id": "dacd8aab4ff68232ed9d452aa706e2e6"
+      }
+    }
+  ]
+}
