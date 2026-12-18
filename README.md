@@ -46,15 +46,17 @@ How it works:
 ```
 data/curated.json ──┐
 provider guide feeds ├─ tools/build-data.js ─→ reality.json on GitHub Pages ─→ TV app
-(i.mjh.nz XMLTV)  ──┘   (GitHub Actions, every 3 hours)
+(i.mjh.nz XMLTV)  ──┘   (GitHub Actions, every 2 hours)
 ```
 
 - `data/curated.json` is the source of truth: the channels, their genre, and which
   provider guide feed describes them. Set a genre's `enabled` to `true`/`false` to
   show or hide a whole group; edit `highlight` to change the pink programmes.
-- `.github/workflows/data.yml` runs `tools/build-data.js` every three hours. It
+- `.github/workflows/data.yml` runs `tools/build-data.js` every two hours. It
   downloads the guide feeds, keeps the next 24 hours for the listed channels, drops
-  channels the provider has retired, and publishes a small `reality.json`.
+  channels the provider has retired, and publishes a small `reality.json`. If a
+  feed is down or looks broken, its channels stay listed and keep the guide from
+  the previous run; the run page shows a warning.
 - The app downloads that file from `GUIDE_URL` in `app/app.js` and refreshes it
   every 20 minutes while the section is open.
 - `make data` builds the same file locally into `site/` for inspection.
@@ -64,7 +66,9 @@ for 60 days. If the guide goes blank, open the repository's *Actions* tab and
 re-enable the "Guide data" workflow (any push also resets the clock).
 
 Guide data and stream links come from the public [i.mjh.nz](https://i.mjh.nz/)
-feeds for the providers' free, ad-supported channels. Channels on Nordic feeds
+feeds (maintained by Matt Huisman) for the providers' free, ad-supported channels.
+They carry no stated terms of use and could change or disappear; the build reads
+each feed once per run. Favourites that come from this list keep their guide. Channels on Nordic feeds
 carry English audio with burned-in local subtitles and are labelled as such.
 
 ## Requirements
@@ -151,6 +155,7 @@ Makefile        build / deploy / debug
 
 - Hide or demote streams that failed to play
 - Referrer header support for streams that need it
+- Fall back to Pluto TV's own per-channel guide endpoint when the feed is stale
 
 ## Content
 

@@ -21,7 +21,9 @@
       toggle: function (ch) {
         var i = indexOf(ch.url);
         if (i >= 0) { items.splice(i, 1); save(); return false; }
-        items.push({ name: ch.name, group: ch.group || '', logo: ch.logo || '', country: ch.country || '', ua: ch.ua || '', url: ch.url });
+        var item = { name: ch.name, group: ch.group || '', logo: ch.logo || '', country: ch.country || '', ua: ch.ua || '', url: ch.url };
+        if (ch.guide || ch.curated) { item.curated = true; }     // comes from the curated list: guide data exists for it
+        items.push(item);
         save();
         return true;
       }

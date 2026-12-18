@@ -42,3 +42,17 @@ test('survives corrupt or non-array stored data and failing storage', () => {
   assert.strictEqual(f.toggle(A), true);
   assert.strictEqual(f.has('http://a'), true);
 });
+
+test('channels from the curated list are remembered as curated', () => {
+  const s = stub();
+  const f = Favorites.create(s, 'k');
+  f.toggle(Object.assign({}, A, { guide: [] }));
+  f.toggle(B);
+  assert.deepStrictEqual(f.list().map((c) => c.curated), [true, undefined]);
+  assert.strictEqual('guide' in f.list()[0], false);
+  const again = Favorites.create(s, 'k');          // re-adding a stored curated favourite keeps the mark
+  const stored = again.list()[0];
+  again.toggle(stored);
+  again.toggle(stored);
+  assert.strictEqual(again.list()[1].curated, true);
+});

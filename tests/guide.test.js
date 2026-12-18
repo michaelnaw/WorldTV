@@ -71,3 +71,15 @@ test('parse maps the published file to channel objects and rejects junk', () => 
   assert.strictEqual(Guide.parse('{"channels":5}'), null);
   assert.strictEqual(Guide.parse('null'), null);
 });
+
+test('parse survives malformed groups and guide rows', () => {
+  const text = JSON.stringify({ groups: [null, { title: 'no id' }, { id: 'r', title: 'Reality' }], channels: [
+    { name: 'A', group: 'r', url: 'http://a', guide: [[1, 2, 'ok'], 'junk', null, [5, 4, 'backwards'], ['x', 2, 'bad start'], [3, 4, 7], [6, 7, 'T', 9, null, 'yes']] },
+    { name: 'B', group: 'r', url: 'http://b', guide: 'nope' },
+  ] });
+  const out = Guide.parse(text);
+  assert.strictEqual(out[0].group, 'Reality');
+  assert.deepStrictEqual(out[0].guide, [[1, 2, 'ok', '', '', 0], [6, 7, 'T', '', '', 1]]);
+  assert.deepStrictEqual(out[1].guide, []);
+  assert.deepStrictEqual(Guide.parse('{"groups":"x","channels":[]}'), []);
+});

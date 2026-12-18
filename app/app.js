@@ -43,7 +43,8 @@
   var searching = false, wantFocus = false;
   var playing = false, playToken = 0, prepTimer = null, bannerTimer = null, statusTimer = null;
   var loadToken = 0, loadTimer = null, logoTimer = null, leftToken = 0;
-  var guideCache = null, guideWaiters = [];   // guideCache = { at: ms, list: [] }
+  var guideCache = null, guideWaiters = [];   // guideCache = { at: ms, list: [], byUrl: {} }
+  var favGuideOf = null;                      // which guide list the favourites were last merged with
   var schedOpen = false, sched = [], si = 0;
   var hasAv = false;
 
@@ -51,6 +52,7 @@
   function nowSec() { return Math.floor(Date.now() / 1000); }
   function guideMode() { return loadedKey === 'reality'; }
   function visible() { return guideMode() ? GUIDE_ROWS : ROWS; }
+  var GAP = '\u00a0\u00a0';                    // ordinary spaces collapse in the one-line fields
 
   function get(url, ok, fail) {
     var x = new XMLHttpRequest();
@@ -84,15 +86,17 @@
     return (ch.country ? ch.country + (ch.group ? ' · ' : '') : '') + ch.group;
   }
 
-  /* Channel rows are kept and reused between renders (keyed by index into the
-     current `channels` array), so a logo that is already on screen is never
-     reloaded just because the selection moved. */
-  var rowCache = {}, rowsFor = null;
+  /* Channel rows are kept and reused between renders, keyed by list, position
+     and stream, so a logo that is already on screen is never reloaded just
+     because the selection moved or fresher guide data arrived. */
+  var rowCache = {};
+
+  function rowKey(i) { return loadedKey + '\n' + i + '\n' + channels[i].url; }
 
   function makeRow(ch) {
     var row = document.createElement('div');
     var head = '<span class="logo">' + (isHttp(ch.logo) ? '<img data-src="' + esc(ch.logo) + '" alt="">' : '') + '</span><span class="star"></span>';
-    if (ch.guide) {     // two-line row: name, what's on now with a progress bar, and what's next
+    if (guideMode() && ch.guide) {     // two-line row: name, what's on now with a progress bar, and what's next
       row.isGuide = true;
       row.innerHTML = head + '<span class="gmain"><span class="name">' + esc(ch.name) +
                       (ch.subs ? '<small>' + esc(ch.subs) + ' subtitles</small>' : '') +
@@ -108,27 +112,36 @@
     setText(now, nn.now ? Guide.titleOf(nn.now) : 'No guide information');
     now.className = 'now' + (nn.now && nn.now[5] ? ' hl' : '');
     main.children[2].firstChild.style.width = (nn.now ? Guide.progress(nn.now, t) : 0) + '%';
-    setText(next, nn.next ? Guide.hhmm(nn.next[0]) + '  ' + Guide.titleOf(nn.next) : '');
+    setText(next, nn.next ? Guide.hhmm(nn.next[0]) + GAP + Guide.titleOf(nn.next) : '');
     next.className = 'gnext' + (nn.next && nn.next[5] ? ' hl' : '');
   }
 
+  /* One-line rows (favourites) still say what is on when guide data is known. */
+  function plainSub(ch, t) {
+    var now = ch.guide ? Guide.nowNext(ch.guide, t).now : null;
+    return now ? 'Now: ' + Guide.titleOf(now) : channelSub(ch);
+  }
+
   function renderChannels() {
-    var el = $('listChannels'), rows = visible(), t = nowSec(), i, key, row, pos;
+    var el = $('listChannels'), rows = visible(), t = nowSec(), wanted = {}, i, key, row, pos;
     clearTimeout(logoTimer);
-    if (channels !== rowsFor || !channels.length) { rowCache = {}; rowsFor = channels; el.innerHTML = ''; }
-    if (!channels.length) { el.innerHTML = '<div class="empty">' + esc(channelsEmptyText) + '</div>'; return; }
+    if (!channels.length) { rowCache = {}; el.innerHTML = '<div class="empty">' + esc(channelsEmptyText) + '</div>'; return; }
     var start = windowStart(chi, channels.length, rows), end = Math.min(channels.length, start + rows);
+    for (i = start; i < end; i++) { wanted[rowKey(i)] = true; }
     for (key in rowCache) {
-      if (key < start || key >= end) { el.removeChild(rowCache[key]); delete rowCache[key]; }
+      if (!wanted[key]) { el.removeChild(rowCache[key]); delete rowCache[key]; }
     }
+    if (el.firstChild && el.firstChild.className === 'empty') { el.innerHTML = ''; }
     for (i = start; i < end; i++) {
-      row = rowCache[i];
-      if (!row) { row = rowCache[i] = makeRow(channels[i]); }
+      key = rowKey(i);
+      row = rowCache[key];
+      if (!row) { row = rowCache[key] = makeRow(channels[i]); }
       pos = el.children[i - start];
       if (pos !== row) { el.insertBefore(row, pos || null); }
       row.className = 'row' + (row.isGuide ? ' g' : '') + (i === chi ? ' sel' : '');
       setText(row.children[1], favs.has(channels[i].url) ? '★' : '');
       if (row.isGuide) { updateGuideRow(row, channels[i], t); }
+      else if (channels[i].guide) { setText(row.children[3], plainSub(channels[i], t)); }
     }
     // New logos load only once the selection has rested, so fast scrolling stays cheap.
     logoTimer = setTimeout(loadLogos, 350);
@@ -222,11 +235,11 @@
 
   /* ---------- channels ---------- */
 
-  function guideText(ch) { return Guide.searchText(ch.guide, nowSec(), SEARCH_HORIZON); }
+  function guideText(ch) { return ch.guide ? Guide.searchText(ch.guide, nowSec(), SEARCH_HORIZON) : ''; }
 
   function applyFilter(keepUrl) {
     var i;
-    channels = Search.filter(loaded, query, guideMode() ? guideText : null);
+    channels = Search.filter(loaded, query, guideText);
     chi = 0;
     if (keepUrl) { for (i = 0; i < channels.length; i++) { if (channels[i].url === keepUrl) { chi = i; break; } } }
     if (!channels.length && loaded.length && query) { channelsEmptyText = 'Nothing matches “' + query + '”'; }
@@ -250,12 +263,52 @@
     function finish(list) {
       var waiters = guideWaiters, i;
       guideWaiters = [];
-      if (list) { guideCache = { at: Date.now(), list: list }; }
-      else if (guideCache) { guideCache.at = Date.now() - GUIDE_MAX_AGE + GUIDE_RETRY; }
+      var byUrl = {};
+      if (list) {
+        for (i = 0; i < list.length; i++) { byUrl[list[i].url] = list[i]; }
+        guideCache = { at: Date.now(), list: list, byUrl: byUrl };
+      } else if (guideCache) { guideCache.at = Date.now() - GUIDE_MAX_AGE + GUIDE_RETRY; }
       for (i = 0; i < waiters.length; i++) { waiters[i](list); }
     }
     // The query string only defeats the TV's own HTTP cache; it changes every five minutes.
-    get(GUIDE_URL + '?t=' + Math.floor(Date.now() / 300000), function (text) { finish(Guide.parse(text)); }, function () { finish(null); });
+    get(GUIDE_URL + '?t=' + Math.floor(Date.now() / 300000), function (text) {
+      var list = null;
+      try { list = Guide.parse(text); } catch (e) { /* unusable file: treat as a failed download */ }
+      finish(list);
+    }, function () { finish(null); });
+  }
+
+  /* Favourites that are also in the curated list get its guide data. */
+  function favList() {
+    var list = favs.list(), i;
+    favGuideOf = guideCache ? guideCache.list : null;
+    if (!guideCache) { return list; }
+    for (i = 0; i < list.length; i++) { if (guideCache.byUrl[list[i].url]) { list[i] = guideCache.byUrl[list[i].url]; } }
+    return list;
+  }
+
+  function favsUseGuide() {
+    var list = favs.list(), i;
+    for (i = 0; i < list.length; i++) { if (list[i].curated || (guideCache && guideCache.byUrl[list[i].url])) { return true; } }
+    return false;
+  }
+
+  /* Brings the visible list in line with the newest downloaded guide data.
+     Does nothing while an overlay, the search box or the player is active;
+     the next tick picks it up. */
+  function syncGuide() {
+    if (!guideCache || playing || searching || schedOpen) { return; }
+    var keep = channels[chi] ? channels[chi].url : null;
+    if (guideMode()) {
+      if (loaded === guideCache.list) { return; }
+      loaded = guideCache.list;
+    } else if (loadedKey === 'fav') {
+      if (favGuideOf === guideCache.list) { return; }
+      loaded = favList();
+    } else { return; }
+    applyFilter(keep);
+    if (!channels.length && focus === 'channels') { focus = 'left'; }
+    render();
   }
 
   function guideFresh() { return !!guideCache && Date.now() - guideCache.at < GUIDE_MAX_AGE; }
@@ -285,7 +338,8 @@
     if (!item || item.key === loadedKey) { return; }
     if (item.type === 'retry' || item.type === 'wait') { return; }
     if (item.type === 'fav') {
-      channelsReady(item, favs.list(), 'No favourites yet. Press the red button on a channel to add it.');
+      channelsReady(item, favList(), 'No favourites yet. Press the red button on a channel to add it.');
+      if (favsUseGuide() && !guideFresh()) { fetchGuide(syncGuide); }
       return;
     }
     if (item.type === 'guide') { loadGuide(item); return; }
@@ -320,7 +374,7 @@
     if (playing) { showStatus(added ? '★ Added to favourites' : 'Removed from favourites', 2000); return; }
     if (item && item.type === 'fav') {
       var keep = chi;
-      loaded = favs.list();
+      loaded = favList();
       applyFilter(null);
       chi = Math.max(0, Math.min(keep, channels.length - 1));
       if (!channels.length) { focus = 'left'; channelsEmptyText = 'No favourites yet. Press the red button on a channel to add it.'; }
@@ -331,17 +385,10 @@
   /* Every 30 seconds while the curated list is on screen: move the progress
      bars and "now / next" along, and quietly fetch newer data when it is due. */
   function tick() {
-    if (playing || searching || schedOpen || !guideMode()) { return; }
-    if (!guideFresh()) {
-      var token = loadToken;
-      fetchGuide(function (list) {
-        if (!list || token !== loadToken || !guideMode() || playing || searching || schedOpen) { return; }
-        var keep = channels[chi] ? channels[chi].url : null;
-        loaded = list;
-        applyFilter(keep);
-        render();
-      });
-    }
+    if (playing || searching || schedOpen) { return; }
+    if (!guideMode() && !(loadedKey === 'fav' && favsUseGuide())) { return; }
+    if (!guideFresh()) { fetchGuide(syncGuide); }
+    syncGuide();          // also applies data that arrived while an overlay was open
     renderChannels();
   }
 
@@ -388,7 +435,7 @@
     for (i = start; i < end; i++) {
       p = sched[i];
       html += '<div class="srow' + (i === si ? ' sel' : '') + (p[5] ? ' hl' : '') + '"><span class="stime">' +
-              Guide.hhmm(p[0]) + ' – ' + Guide.hhmm(p[1]) + (p[0] <= t ? '<small>On now</small>' : '') +
+              Guide.hhmm(p[0]) + ' – ' + Guide.hhmm(p[1]) + (p[0] <= t && t < p[1] ? '<small>On now</small>' : '') +
               '</span><span class="sbody"><span class="stitle">' + esc(Guide.titleOf(p)) + '</span><span class="sdesc">' + esc(p[4]) + '</span></span></div>';
     }
     $('schedList').innerHTML = html;
@@ -398,7 +445,11 @@
     var ch = channels[chi];
     if (!ch || !ch.guide) { return; }
     sched = Guide.upcoming(ch.guide, nowSec());
-    if (!sched.length) { showStatus('No guide information for this channel', 2000); return; }
+    if (!sched.length) {
+      // While playing, the status line may be carrying "Buffering" or an error: use the banner instead.
+      if (playing) { showBanner(); } else { showStatus('No guide information for this channel', 2000); }
+      return;
+    }
     si = 0;
     schedOpen = true;
     $('schedTitle').textContent = ch.name;
@@ -425,10 +476,10 @@
     var ch = channels[chi], logo = $('bannerLogo'), nn;
     if (!ch) { return; }
     $('bannerName').textContent = (favs.has(ch.url) ? '★ ' : '') + ch.name;
-    if (ch.guide && ch.guide.length) {
+    if (ch.guide) {
       nn = Guide.nowNext(ch.guide, nowSec());
-      $('bannerInfo').textContent = nn.now ? 'Now   ' + Guide.titleOf(nn.now) + '   (until ' + Guide.hhmm(nn.now[1]) + ')' : 'No guide information right now';
-      $('bannerNext').textContent = nn.next ? 'Next   ' + Guide.hhmm(nn.next[0]) + '   ' + Guide.titleOf(nn.next) : '';
+      $('bannerInfo').textContent = nn.now ? 'Now' + GAP + Guide.titleOf(nn.now) + GAP + '(until ' + Guide.hhmm(nn.now[1]) + ')' : 'No guide information right now';
+      $('bannerNext').textContent = nn.next ? 'Next' + GAP + Guide.hhmm(nn.next[0]) + GAP + Guide.titleOf(nn.next) : '';
       $('bannerHint').textContent = '▲▼ channel · ▶ schedule · red favourite · BACK list';
     } else {
       $('bannerInfo').textContent = [ch.country, ch.group, (chi + 1) + ' / ' + channels.length].filter(function (s) { return s; }).join(' · ');
@@ -524,7 +575,7 @@
     showStatus('', 0);
     document.body.className = '';
     if (item && item.type === 'fav') {      // favourites may have changed while playing
-      loaded = favs.list();
+      loaded = favList();
       applyFilter(keep);
     }
     focus = channels.length ? 'channels' : 'left';
@@ -594,8 +645,8 @@
     switch (k) {
       case KEY.UP: move(-1); break;
       case KEY.DOWN: move(1); break;
-      case KEY.CH_UP: move(-visible()); break;
-      case KEY.CH_DOWN: move(visible()); break;
+      case KEY.CH_UP: move(-(focus === 'left' ? ROWS : visible())); break;
+      case KEY.CH_DOWN: move(focus === 'left' ? ROWS : visible()); break;
       case KEY.LEFT: focus = 'left'; render(); break;
       case KEY.RIGHT: if (focus === 'left') { activateLeft(); } else { openSchedule(); } break;
       case KEY.INFO: if (focus === 'channels') { openSchedule(); } break;
