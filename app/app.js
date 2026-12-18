@@ -71,30 +71,49 @@
     return (ch.country ? ch.country + (ch.group ? ' · ' : '') : '') + ch.group;
   }
 
+  /* Channel rows are kept and reused between renders (keyed by index into the
+     current `channels` array), so a logo that is already on screen is never
+     reloaded just because the selection moved. */
+  var rowCache = {}, rowsFor = null;
+
+  function makeRow(ch) {
+    var row = document.createElement('div');
+    row.innerHTML = '<span class="logo">' + (isHttp(ch.logo) ? '<img data-src="' + esc(ch.logo) + '" alt="">' : '') + '</span>' +
+                    '<span class="star"></span><span class="name">' + esc(ch.name) + '</span><span class="sub">' + esc(channelSub(ch)) + '</span>';
+    return row;
+  }
+
   function renderChannels() {
-    var el = $('listChannels'), html = '', i, ch;
+    var el = $('listChannels'), i, key, row, pos;
     clearTimeout(logoTimer);
+    if (channels !== rowsFor || !channels.length) { rowCache = {}; rowsFor = channels; el.innerHTML = ''; }
     if (!channels.length) { el.innerHTML = '<div class="empty">' + esc(channelsEmptyText) + '</div>'; return; }
     var start = windowStart(chi, channels.length), end = Math.min(channels.length, start + VISIBLE);
-    for (i = start; i < end; i++) {
-      ch = channels[i];
-      html += '<div class="row' + (i === chi ? ' sel' : '') + '"><span class="logo">' +
-              (isHttp(ch.logo) ? '<img data-src="' + esc(ch.logo) + '" alt="">' : '') + '</span>' +
-              '<span class="star">' + (favs.has(ch.url) ? '★' : '') + '</span>' +
-              '<span class="name">' + esc(ch.name) + '</span><span class="sub">' + esc(channelSub(ch)) + '</span></div>';
+    for (key in rowCache) {
+      if (key < start || key >= end) { el.removeChild(rowCache[key]); delete rowCache[key]; }
     }
-    el.innerHTML = html;
-    // Logos load only once the selection has rested, so fast scrolling stays cheap.
+    for (i = start; i < end; i++) {
+      row = rowCache[i];
+      if (!row) { row = rowCache[i] = makeRow(channels[i]); }
+      pos = el.children[i - start];
+      if (pos !== row) { el.insertBefore(row, pos || null); }
+      row.className = 'row' + (i === chi ? ' sel' : '');
+      row.children[1].textContent = favs.has(channels[i].url) ? '★' : '';
+    }
+    // New logos load only once the selection has rested, so fast scrolling stays cheap.
     logoTimer = setTimeout(loadLogos, 350);
   }
 
   function hideImg() { this.style.display = 'none'; }
 
   function loadLogos() {
-    var imgs = $('listChannels').getElementsByTagName('img'), i;
+    var imgs = $('listChannels').getElementsByTagName('img'), i, src;
     for (i = 0; i < imgs.length; i++) {
+      src = imgs[i].getAttribute('data-src');
+      if (!src) { continue; }
+      imgs[i].removeAttribute('data-src');
       imgs[i].onerror = hideImg;
-      imgs[i].src = imgs[i].getAttribute('data-src');
+      imgs[i].src = src;
     }
   }
 
