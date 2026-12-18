@@ -11,7 +11,7 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 5,
       sourceType: 'script',
-      globals: { ...globals.browser, tizen: 'readonly', webapis: 'readonly', M3U: 'readonly', module: 'writable' }
+      globals: { ...globals.browser, tizen: 'readonly', webapis: 'readonly', M3U: 'readonly', Favorites: 'readonly', Search: 'readonly', module: 'writable' }
     },
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }], 'no-unused-vars': ['error', { caughtErrors: 'none' }] }
   },

@@ -13,4 +13,4 @@ Tizen web app for a 2018 Samsung TV (Tizen 4.0, Chromium 56, ~1 GB RAM). See REA
 - TV address and tool paths are in `local.mk` (not committed). Signing material
   lives in `~/tizen-studio-data`, never in this repo.
 - Keep the app dependency-free and small; new logic that can be tested without
-  a TV goes in its own file with Node tests, like `app/m3u.js`.
+  a TV goes in its own file with Node tests, like `app/m3u.js`, `app/favorites.js`, `app/search.js`.

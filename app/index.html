@@ -11,18 +11,28 @@
 <video id="html5video"></video>
 
 <div id="browser">
-  <div id="header"><span id="title">World TV</span><span id="hint">◀ ▶ switch list &nbsp;·&nbsp; OK play &nbsp;·&nbsp; CH▲▼ page &nbsp;·&nbsp; BACK exit</span></div>
+  <div id="header">
+    <span id="title">World TV</span>
+    <span id="hint">
+      <span class="dot red"></span>Favourite
+      <span class="dot green"></span><span id="modeHint">Categories</span>
+      <span class="dot yellow"></span>Search
+    </span>
+    <input id="search" type="text" placeholder="Search channel name" autocomplete="off">
+  </div>
   <div id="cols">
-    <div class="col" id="colCountries"><div class="colTitle">Countries</div><div class="list" id="listCountries"></div></div>
+    <div class="col" id="colLeft"><div class="colTitle" id="leftTitle">Countries</div><div class="list" id="listLeft"></div></div>
     <div class="col" id="colChannels"><div class="colTitle" id="channelsTitle">Channels</div><div class="list" id="listChannels"></div></div>
   </div>
 </div>
 
-<div id="banner"><div id="bannerName"></div><div id="bannerInfo"></div></div>
+<div id="banner"><img id="bannerLogo" alt=""><div id="bannerText"><div id="bannerName"></div><div id="bannerInfo"></div></div></div>
 <div id="status"></div>
 
 <script src="$WEBAPIS/webapis/webapis.js"></script>
 <script src="m3u.js"></script>
+<script src="favorites.js"></script>
+<script src="search.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

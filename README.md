@@ -10,18 +10,25 @@ whose built-in browser is too old for modern web-based channel sites.
 
 ## Remote control
 
-| Where   | Button          | Action                                  |
-|---------|-----------------|-----------------------------------------|
-| Lists   | ▲ ▼             | Move one row                            |
-| Lists   | CH ▲ ▼          | Jump a page                             |
-| Lists   | ◀ ▶             | Switch between countries and channels   |
-| Lists   | OK              | Play the selected channel               |
-| Lists   | BACK            | Exit (from the countries list)          |
-| Playing | ▲ ▼ or CH ▲ ▼   | Previous / next channel                 |
-| Playing | OK              | Show the channel name                   |
-| Playing | BACK            | Return to the list                      |
+| Where   | Button          | Action                                           |
+|---------|-----------------|--------------------------------------------------|
+| Lists   | ▲ ▼             | Move one row                                     |
+| Lists   | CH ▲ ▼          | Jump a page                                      |
+| Lists   | ◀ ▶             | Switch between the left list and the channels    |
+| Lists   | OK              | Open the list / play the selected channel        |
+| Lists   | Red             | Add or remove the selected channel as favourite  |
+| Lists   | Green           | Switch the left list: Countries ↔ Categories     |
+| Lists   | Yellow          | Search the current channel list by name          |
+| Lists   | BACK            | Clear the search, go left, then exit             |
+| Playing | ▲ ▼ or CH ▲ ▼   | Previous / next channel                          |
+| Playing | OK              | Show the channel banner                          |
+| Playing | Red             | Add or remove the channel as favourite           |
+| Playing | BACK            | Return to the list                               |
 
-The last country, and the last channel per country, are remembered.
+The left list always starts with **★ Favourites** and **All channels**. "All
+channels" (about 11,500 entries) loads only when you press OK on it; combine it
+with Yellow to search every channel by name. The last list, and the last channel
+per list, are remembered. Favourites are stored on the TV.
 
 ## Requirements
 
@@ -69,9 +76,11 @@ app/            the Tizen web app (this is what gets packaged)
   config.xml    app id, privileges, TV profile
   index.html    markup
   style.css     1920x1080 layout
-  m3u.js        playlist parser (shared with the tests)
+  m3u.js        playlist parser            (unit tested)
+  favorites.js  favourites store           (unit tested)
+  search.js     channel name filter        (unit tested)
   app.js        lists, key handling, player
-tests/          Node tests for the parser
+tests/          Node tests for the three modules above
 scripts/cdp.js  run JavaScript in the app on the TV
 Makefile        build / deploy / debug
 ```
@@ -81,8 +90,9 @@ Makefile        build / deploy / debug
 - **ES5 only in `app/`.** The TV engine is Chromium 56. ESLint is configured to
   reject newer syntax, so `make check` catches it before the TV does. Also avoid
   newer platform features such as CSS grid and `fetch` options added after 2017.
-- **Stay light.** One country's playlist is loaded at a time and only the 12
-  visible rows are in the DOM. The package is about 12 KB.
+- **Stay light.** One playlist is loaded at a time, only the 12 visible rows are
+  in the DOM, and logos load only after the selection rests. The package is
+  about 15 KB.
 - **No frameworks, no build step** beyond packaging.
 
 ## Troubleshooting
@@ -96,12 +106,10 @@ Makefile        build / deploy / debug
 - **Certificate rejected on another model:** create a Samsung certificate with
   Tizen Studio's Certificate Manager instead (needs a Samsung account).
 
-## Roadmap
+## Ideas
 
-- Favourites list across all countries
-- Browse by category (News, Sports, Music, Kids, ...)
-- Channel logos
-- Search by channel name
+- Hide or demote streams that failed to play
+- Referrer header support for streams that need it
 
 ## Content
 
