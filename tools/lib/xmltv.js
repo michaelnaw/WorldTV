@@ -68,4 +68,10 @@ function channelIds(xml) {
   return ids;
 }
 
-module.exports = { unescapeXml, parseTime, programmes, channelIds };
+/** When the feed says it was generated (seconds since the epoch), or NaN. */
+function generatedAt(xml) {
+  const m = /<tv\b[^>]*\bgenerated-ts="(\d+)"/.exec(xml.slice(0, 4000));
+  return m ? Number(m[1]) : NaN;
+}
+
+module.exports = { unescapeXml, parseTime, programmes, channelIds, generatedAt };

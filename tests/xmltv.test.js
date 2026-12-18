@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { unescapeXml, parseTime, programmes, channelIds } = require('../tools/lib/xmltv');
+const { unescapeXml, parseTime, programmes, channelIds, generatedAt } = require('../tools/lib/xmltv');
 
 const XML = `<?xml version="1.0"?><tv>
   <channel id="a1"><display-name>A</display-name></channel>
@@ -47,4 +47,9 @@ test('programmes yields only wanted channels and skips malformed entries', () =>
 
 test('channelIds lists declared channels', () => {
   assert.deepStrictEqual([...channelIds(XML)], ['a1', 'b&2']);
+});
+
+test('generatedAt reads the feed timestamp when present', () => {
+  assert.strictEqual(generatedAt('<?xml version="1.0"?><tv generator-info-name="x" generated-ts="1797611645"><channel id="a"/></tv>'), 1797611645);
+  assert.ok(Number.isNaN(generatedAt(XML)));
 });

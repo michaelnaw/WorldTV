@@ -7,11 +7,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { programmes, channelIds } = require('./lib/xmltv');
+const { programmes, channelIds, generatedAt } = require('./lib/xmltv');
 const { buildOutput } = require('./lib/build');
 
 const FEED_BASE = 'https://i.mjh.nz/';
 const UA = 'Mozilla/5.0 (compatible; guide-builder)';
+const STALE_HOURS = 12;   // feeds are normally regenerated every 1-3 hours
 
 async function fetchFeed(feed) {
   const res = await fetch(`${FEED_BASE}${feed}.xml.gz`, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(120000) });
@@ -58,7 +59,9 @@ async function main() {
       }
       progsByFeed.set(feed, byChannel);
       feedChannels.set(feed, channelIds(xml));
-      notes.push(`${feed}: ${byChannel.size}/${ids.size} channels have programmes`);
+      const ageHours = (now - generatedAt(xml)) / 3600;
+      const stale = ageHours > STALE_HOURS ? ` - STALE, generated ${ageHours.toFixed(0)} h ago` : '';
+      notes.push(`${feed}: ${byChannel.size}/${ids.size} channels have programmes${stale}`);
     } catch (e) {
       notes.push(`${feed}: FAILED (${e.message}) - its channels are kept without guide`);
     }

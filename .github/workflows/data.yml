@@ -3,7 +3,7 @@
 name: Guide data
 on:
   schedule:
-    - cron: '23 */3 * * *'      # every 3 hours; guide feeds reach about 16 hours ahead
+    - cron: '23 */2 * * *'      # every 2 hours: feeds reach 6 hours (Samsung) to 16 hours (Pluto) ahead
   workflow_dispatch:
   push:
     branches: [main]
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -30,6 +31,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
