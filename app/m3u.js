@@ -8,7 +8,7 @@
     return m ? m[1] : '';
   }
 
-  function parse(text) {
+  function parse(text, includeId) {
     var lines = text.split(/\r?\n/), out = [], cur = null, i, l, m;
     for (i = 0; i < lines.length; i++) {
       l = lines[i].trim();
@@ -16,6 +16,8 @@
       if (l.indexOf('#EXTINF') === 0) {
         cur = { name: l.substring(l.lastIndexOf(',') + 1).trim(), group: attr(l, 'group-title').split(';')[0],
                 logo: attr(l, 'tvg-logo'), country: '', ua: '', url: '' };
+        if (includeId) { cur.id = attr(l, 'tvg-id'); }
+        cur.country = attr(l, 'tvg-country').toUpperCase();
         // tvg-id looks like "5Gold.il@SD": the part after the last dot is the country
         m = /\.([a-z]{2})(@|$)/.exec(attr(l, 'tvg-id'));
         if (m) { cur.country = m[1].toUpperCase(); }

@@ -2,7 +2,8 @@
 
 A small, remote-friendly live TV channel browser for older Samsung Tizen TVs.
 Pick a country, pick a channel, watch. It reads the public
-[iptv-org](https://github.com/iptv-org/iptv) playlists and plays streams with the
+[iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV)
+and [4jb FreeTV](https://github.com/4jb/iptv-combo) playlists and plays streams with the
 TV's native player.
 
 Built for and tested on a Samsung UE49NU7100 (2018, Tizen 4.0, about 1 GB RAM),
@@ -17,7 +18,7 @@ whose built-in browser is too old for modern web-based channel sites.
 | Lists   | ◀ ▶             | Switch between the left list and the channels    |
 | Lists   | OK              | Open the list / play the selected channel        |
 | Lists   | Red             | Add or remove the selected channel as favourite  |
-| Lists   | Green           | Switch the left list: Countries ↔ Categories     |
+| Lists   | Green           | Switch the left list: Countries → Categories → Languages     |
 | Lists   | Yellow          | Search the current channel list by name          |
 | Lists   | ▶ or INFO       | On a guide channel: open its schedule            |
 | Lists   | BACK            | Clear the search, go left, then exit             |
@@ -27,12 +28,31 @@ whose built-in browser is too old for modern web-based channel sites.
 | Playing | Red             | Add or remove the channel as favourite           |
 | Playing | BACK            | Return to the list                               |
 
-The left list always starts with **★ Favourites**, **♥ Reality TV** and **All channels**. "All
-channels" (about 11,500 entries) loads only when you press OK on it; combine it
-with Yellow to search every channel by name. The last list, and the last channel
-per list, are remembered. Favourites are stored on the TV.
+The top of every menu has **Favourites**, **Recently Watched** (last 20 channels
+that started playing, newest first), the guide sections, **All channels** and
+the two extra playlists. The TV remembers the last list and channel per list.
+Favourites and history stay on the TV.
 
-## Reality TV section and programme guide
+Press **OK** on **All channels** to load all three playlists, then **Yellow** to
+search. A failed source does not block the others. Country, category and
+language lists come from iptv-org. The data job publishes a compact
+`languages.json` menu using the groups in its language playlist.
+
+Within each loaded list, repeated URLs are skipped. Matching channel IDs
+are grouped across quality variants, keeping regional feeds separate. For
+provider-specific IDs the app uses the channel name and available country
+information, so matches can be imperfect. Rows with alternatives show the
+stream count. If playback fails, ends or takes over 20 seconds to start, the
+player tries each remaining stream once. BACK or changing channel cancels
+retries. Saved channels keep their alternative links.
+
+## Programme guide
+
+**What’s On Now** lists current programmes across **Reality TV**, **True Crime**,
+**Talk & Court** and **More Reality**. It refreshes every 30 seconds while
+browsing. Yellow searches current titles and channel names here. OK tunes
+in and INFO opens the schedule. Channels without current listings remain
+available in their own section.
 
 **♥ Reality TV** is a hand-picked list of English-language reality channels with a
 programme guide: every row shows what is on now (with a progress bar) and what is
@@ -118,7 +138,8 @@ app/            the Tizen web app (this is what gets packaged)
   index.html    markup
   style.css     1920x1080 layout
   m3u.js        playlist parser            (unit tested)
-  favorites.js  favourites store           (unit tested)
+  catalog.js    playlist merging and alternative streams
+  favorites.js  favourites and recent channels (unit tested)
   search.js     channel name filter        (unit tested)
   guide.js      now / next / schedule      (unit tested)
   app.js        lists, key handling, player
@@ -135,9 +156,8 @@ Makefile        build / deploy / debug
 - **ES5 only in `app/`.** The TV engine is Chromium 56. ESLint is configured to
   reject newer syntax, so `make check` catches it before the TV does. Also avoid
   newer platform features such as CSS grid and `fetch` options added after 2017.
-- **Stay light.** One playlist is loaded at a time, only the 12 visible rows are
-  in the DOM, and logos load only after the selection rests. The package is
-  about 15 KB.
+- **Stay light.** Playlists are parsed one at a time, only the 12 visible rows are
+  in the DOM, and logos load only after the selection rests.
 - **No frameworks, no build step** beyond packaging.
 
 ## Troubleshooting
@@ -159,6 +179,6 @@ Makefile        build / deploy / debug
 
 ## Content
 
-This app ships no channels. It only reads publicly available playlists from
-iptv-org and plays the stream URLs they list. Availability and legality of
+This app ships no channels. It reads publicly available playlists from
+iptv-org, Free-TV and 4jb FreeTV and plays the stream URLs they list. Availability and legality of
 individual streams vary by country.

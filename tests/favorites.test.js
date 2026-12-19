@@ -56,3 +56,19 @@ test('channels from the curated list are remembered as curated', () => {
   again.toggle(stored);
   assert.strictEqual(again.list()[1].curated, true);
 });
+
+test('recent channels persist newest first, retain alternatives and omit schedules', () => {
+  const s = stub();
+  const recent = Favorites.create(s, 'recent');
+  for (let i = 0; i < 22; i++) { recent.remember({ ...A, url: 'https://' + i }); }
+  const alternatives = [{ url: 'https://other', ua: 'UA' }];
+  recent.remember({ ...A, url: 'https://5', guide: [], alternatives });
+  const list = Favorites.create(s, 'recent').list();
+  assert.equal(list.length, 20);
+  assert.equal(list[0].url, 'https://5');
+  assert.equal(list[0].guide, undefined);
+  assert.deepEqual(list[0].alternatives, alternatives);
+  assert.equal(list[1].url, 'https://21');
+  assert.equal(list[19].url, 'https://2');
+  assert.equal(new Set(list.map(c => c.url)).size, 20);
+});

@@ -64,8 +64,8 @@ test('parse maps the published file to channel objects and rejects junk', () => 
     { name: 'no url' }, null,
   ] });
   assert.deepStrictEqual(Guide.parse(text), [
-    { name: 'A', group: 'Reality', logo: 'l', country: '', ua: '', url: 'http://a', subs: 'Swedish', guide: [[1, 2, 'T', '', '', 0]] },
-    { name: 'B', group: '', logo: '', country: '', ua: '', url: 'http://b', subs: '', guide: [] },
+    { name: 'A', genre: 'r', group: 'Reality', logo: 'l', country: '', ua: '', url: 'http://a', subs: 'Swedish', guide: [[1, 2, 'T', '', '', 0]] },
+    { name: 'B', genre: 'zz', group: '', logo: '', country: '', ua: '', url: 'http://b', subs: '', guide: [] },
   ]);
   assert.strictEqual(Guide.parse('<html>'), null);
   assert.strictEqual(Guide.parse('{"channels":5}'), null);
@@ -82,4 +82,12 @@ test('parse survives malformed groups and guide rows', () => {
   assert.deepStrictEqual(out[0].guide, [[1, 2, 'ok', '', '', 0], [6, 7, 'T', '', '', 1]]);
   assert.deepStrictEqual(out[1].guide, []);
   assert.deepStrictEqual(Guide.parse('{"groups":"x","channels":[]}'), []);
+});
+
+test('sections share a guide, with only current programmes on What’s On Now', () => {
+  const channels = ['crime', 'trash', 'reality_other', 'islands', 'lifestyle', 'reality'].map((genre, i) =>
+    ({ genre, guide: i === 2 ? [] : [[i, i + 3, 'Title']] }));
+  assert.deepStrictEqual(Guide.section(channels, 'now', 3), [channels[1], channels[3]]);
+  assert.deepStrictEqual(Guide.section(channels, 'reality', 3), channels.slice(3));
+  for (const c of channels.slice(0, 3)) { assert.deepStrictEqual(Guide.section(channels, c.genre, 3), [c]); }
 });

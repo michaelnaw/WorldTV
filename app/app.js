@@ -1,4 +1,4 @@
-/* World TV - remote-friendly browser for the public iptv-org channel lists,
+/* World TV - remote-friendly browser for public IPTV playlists,
    plus a curated section with a programme guide.
    Written in ES5 on purpose: the 2018 Tizen engine is Chromium 56. */
 (function () {
@@ -6,7 +6,10 @@
 
   var BASE = 'https://iptv-org.github.io/';
   /* Curated channels + guide, rebuilt every few hours by .github/workflows/data.yml */
-  var GUIDE_URL = 'https://michaelnaw.github.io/WorldTV/reality.json';
+  var SITE = 'https://michaelnaw.github.io/WorldTV/';
+  var GUIDE_URL = SITE + 'reality.json';
+  var FREE = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
+  var COMBO = 'https://raw.githubusercontent.com/4jb/iptv-combo/main/freetv.m3u';
   var GUIDE_MAX_AGE = 20 * 60 * 1000;     // refetch the curated data after 20 minutes
   var GUIDE_RETRY = 2 * 60 * 1000;        // after a failed refresh, wait this long
   var SEARCH_HORIZON = 6 * 3600;          // search also matches programmes in the next 6 hours
@@ -21,36 +24,48 @@
   };
   var favs = Favorites.create(safeStorage, 'wtv.favs');
 
-  /* Left list = fixed entries + countries or categories, depending on mode. */
+  var recent = Favorites.create(safeStorage, 'wtv.recent');
   var FIXED = [
     { type: 'fav', key: 'fav', name: '★ Favourites', sub: '' },
+    { type: 'recent', key: 'recent', name: 'Recently Watched', sub: '' },
+    { type: 'guide', key: 'now', name: 'What’s On Now', sub: 'live' },
     { type: 'guide', key: 'reality', name: '♥ Reality TV', sub: 'guide' },
-    { type: 'all', key: 'all', name: 'All channels', sub: '', path: 'iptv/index.m3u' }
+    { type: 'guide', key: 'crime', name: 'True Crime', sub: 'guide' },
+    { type: 'guide', key: 'trash', name: 'Talk & Court', sub: 'guide' },
+    { type: 'guide', key: 'reality_other', name: 'More Reality', sub: 'guide' },
+    { type: 'all', key: 'all', name: 'All channels', sub: '3 sources' },
+    { type: 'source', key: 'free', name: 'Free-TV', sub: '', url: FREE },
+    { type: 'source', key: 'combo', name: '4jb FreeTV', sub: '', url: COMBO }
   ];
   var MODES = {
-    countries: { title: 'Countries', other: 'Categories', api: 'api/countries.json',
+    countries: { title: 'Countries', next: 'categories', other: 'Categories', api: 'api/countries.json',
       item: function (c) { return { type: 'country', key: 'country:' + c.code, name: c.name, sub: c.code, path: 'iptv/countries/' + c.code.toLowerCase() + '.m3u' }; } },
-    categories: { title: 'Categories', other: 'Countries', api: 'api/categories.json',
-      item: function (c) { return { type: 'category', key: 'category:' + c.id, name: c.name, sub: '', path: 'iptv/categories/' + c.id + '.m3u' }; } }
+    categories: { title: 'Categories', next: 'languages', other: 'Languages', api: 'api/categories.json',
+      item: function (c) { return { type: 'category', key: 'category:' + c.id, name: c.name, sub: '', path: 'iptv/categories/' + c.id + '.m3u' }; } },
+    languages: { title: 'Languages', next: 'countries', other: 'Countries', url: SITE + 'languages.json',
+      item: function (c) { return { type: 'language', key: 'language:' + c.code, name: c.name, sub: c.code, path: 'iptv/languages/' + c.code + '.m3u' }; } }
   };
-  var mode = safeStorage.getItem('wtv.mode') === 'categories' ? 'categories' : 'countries';
-  var lists = { countries: null, categories: null };
+  var mode = safeStorage.getItem('wtv.mode');
+  if (mode !== 'categories' && mode !== 'languages') { mode = 'countries'; }
+  var lists = { countries: null, categories: null, languages: null };
   var left = FIXED.slice(), li = 0;
 
   var loaded = [], channels = [], chi = 0;   // loaded = whole source, channels = after search filter
   var loadedKey = null, query = '', channelsEmptyText = '';
   var focus = 'left';                         // 'left' | 'channels'
-  var searching = false, wantFocus = false;
+  var loading = false, searching = false, wantFocus = false;
   var playing = false, playToken = 0, prepTimer = null, bannerTimer = null, statusTimer = null;
   var loadToken = 0, loadTimer = null, logoTimer = null, leftToken = 0;
   var guideCache = null, guideWaiters = [];   // guideCache = { at: ms, list: [], byUrl: {} }
-  var favGuideOf = null;                      // which guide list the favourites were last merged with
+  var syncedGuide = null;
   var schedOpen = false, sched = [], si = 0;
   var hasAv = false;
 
   function $(id) { return document.getElementById(id); }
   function nowSec() { return Math.floor(Date.now() / 1000); }
-  function guideMode() { return loadedKey === 'reality'; }
+  function guideMode() { return loadedKey && left[li].type === 'guide'; }
+  function savedMode() { return loadedKey === 'fav' || loadedKey === 'recent'; }
+  function storeFor(key) { return key === 'recent' ? recent : favs; }
   function visible() { return guideMode() ? GUIDE_ROWS : ROWS; }
   var GAP = '\u00a0\u00a0';                    // ordinary spaces collapse in the one-line fields
 
@@ -81,9 +96,11 @@
   }
 
   function channelSub(ch) {
-    var item = left[li];
-    if (item && item.type === 'country') { return ch.group; }
-    return (ch.country ? ch.country + (ch.group ? ' · ' : '') : '') + ch.group;
+    var item = left[li], parts = [];
+    if (ch.country && item && item.type !== 'country') { parts.push(ch.country); }
+    if (ch.group) { parts.push(ch.group); }
+    if (ch.alternatives) { parts.push((1 + ch.alternatives.length) + ' streams'); }
+    return parts.join(' · ');
   }
 
   /* Channel rows are kept and reused between renders, keyed by list, position
@@ -109,7 +126,12 @@
 
   function updateGuideRow(row, ch, t) {
     var nn = Guide.nowNext(ch.guide, t), main = row.children[2], now = main.children[1], next = row.children[3];
-    setText(now, nn.now ? Guide.titleOf(nn.now) : 'No guide information');
+    if (loadedKey === 'now' && nn.now) {
+      setText(main.children[0], Guide.titleOf(nn.now));
+      setText(now, ch.name + GAP + 'until ' + Guide.hhmm(nn.now[1]));
+    } else {
+      setText(now, nn.now ? Guide.titleOf(nn.now) : 'No guide information');
+    }
     now.className = 'now' + (nn.now && nn.now[5] ? ' hl' : '');
     main.children[2].firstChild.style.width = (nn.now ? Guide.progress(nn.now, t) : 0) + '%';
     setText(next, nn.next ? Guide.hhmm(nn.next[0]) + GAP + Guide.titleOf(nn.next) : '');
@@ -198,16 +220,24 @@
 
   function resetChannels(text) {
     clearTimeout(loadTimer);
+    loading = false;
     loadToken++;
     loaded = []; channels = []; chi = 0; loadedKey = null; query = '';
     channelsEmptyText = text || '';
   }
 
   function loadLeft() {
-    var token = ++leftToken, m = mode;
+    var token = ++leftToken, m = mode, waiting = !lists[m];
+    wantFocus = false;
     resetChannels('');
     function done() {
       if (token !== leftToken) { return; }
+      // Keep any fixed section opened while the directory was downloading.
+      if (waiting && li < FIXED.length) {
+        buildLeft(left[li].key);
+        renderLeft();
+        return;
+      }
       buildLeft(defaultKey());
       render();
       loadChannels(false);
@@ -216,7 +246,7 @@
     left = FIXED.concat([{ type: 'wait', key: 'wait', name: 'Loading…', sub: '' }]);
     li = FIXED.length;
     render();
-    get(BASE + MODES[m].api, function (text) {
+    get(MODES[m].url || BASE + MODES[m].api, function (text) {
       var raw, out = [], i;
       try { raw = JSON.parse(text); } catch (e) { raw = []; }
       for (i = 0; i < raw.length; i++) { out.push(MODES[m].item(raw[i])); }
@@ -227,7 +257,7 @@
   }
 
   function switchMode() {
-    mode = mode === 'countries' ? 'categories' : 'countries';
+    mode = MODES[mode].next;
     safeStorage.setItem('wtv.mode', mode);
     focus = 'left';
     loadLeft();
@@ -235,7 +265,13 @@
 
   /* ---------- channels ---------- */
 
-  function guideText(ch) { return ch.guide ? Guide.searchText(ch.guide, nowSec(), SEARCH_HORIZON) : ''; }
+  function guideText(ch) {
+    if (loadedKey === 'now') {
+      var current = Guide.nowNext(ch.guide, nowSec()).now;
+      return current ? Guide.titleOf(current) : '';
+    }
+    return ch.guide ? Guide.searchText(ch.guide, nowSec(), SEARCH_HORIZON) : '';
+  }
 
   function applyFilter(keepUrl) {
     var i;
@@ -249,7 +285,7 @@
     loaded = list;
     loadedKey = item.key;
     channelsEmptyText = emptyText;
-    applyFilter(safeStorage.getItem('wtv.channel.' + item.key));
+    applyFilter(item.key === 'recent' ? null : safeStorage.getItem('wtv.channel.' + item.key));
     if (wantFocus && channels.length) { focus = 'channels'; }
     wantFocus = false;
     render();
@@ -279,18 +315,32 @@
   }
 
   /* Favourites that are also in the curated list get its guide data. */
-  function favList() {
-    var list = favs.list(), i;
-    favGuideOf = guideCache ? guideCache.list : null;
+  function savedList(key) {
+    var list = storeFor(key).list(), i;
+    syncedGuide = guideCache ? guideCache.list : null;
     if (!guideCache) { return list; }
-    for (i = 0; i < list.length; i++) { if (guideCache.byUrl[list[i].url]) { list[i] = guideCache.byUrl[list[i].url]; } }
+    for (i = 0; i < list.length; i++) {
+      var curated = guideCache.byUrl[list[i].url];
+      if (curated) {
+        list[i] = Object.assign({}, list[i], { guide: curated.guide, subs: curated.subs });
+      }
+    }
     return list;
   }
 
-  function favsUseGuide() {
-    var list = favs.list(), i;
+  function savedUsesGuide() {
+    var list = storeFor(loadedKey).list(), i;
     for (i = 0; i < list.length; i++) { if (list[i].curated || (guideCache && guideCache.byUrl[list[i].url])) { return true; } }
     return false;
+  }
+
+  function guideList(key) {
+    syncedGuide = guideCache.list;
+    return Guide.section(syncedGuide, key, nowSec());
+  }
+
+  function guideEmpty(key) {
+    return key === 'now' ? 'No programmes are airing in the guide right now.' : 'This list is empty';
   }
 
   /* Brings the visible list in line with the newest downloaded guide data.
@@ -300,11 +350,12 @@
     if (!guideCache || playing || searching || schedOpen) { return; }
     var keep = channels[chi] ? channels[chi].url : null;
     if (guideMode()) {
-      if (loaded === guideCache.list) { return; }
-      loaded = guideCache.list;
-    } else if (loadedKey === 'fav') {
-      if (favGuideOf === guideCache.list) { return; }
-      loaded = favList();
+      if (syncedGuide === guideCache.list && loadedKey !== 'now') { return; }
+      loaded = guideList(loadedKey);
+      channelsEmptyText = guideEmpty(loadedKey);
+    } else if (savedMode()) {
+      if (syncedGuide === guideCache.list) { return; }
+      loaded = savedList(loadedKey);
     } else { return; }
     applyFilter(keep);
     if (!channels.length && focus === 'channels') { focus = 'left'; }
@@ -314,12 +365,14 @@
   function guideFresh() { return !!guideCache && Date.now() - guideCache.at < GUIDE_MAX_AGE; }
 
   function loadGuide(item) {
-    if (guideFresh()) { channelsReady(item, guideCache.list, 'This list is empty'); return; }
+    if (guideFresh()) { channelsReady(item, guideList(item.key), guideEmpty(item.key)); return; }
     var token = ++loadToken;
+    loading = true;
     channelsEmptyText = 'Loading…';
     render();
     fetchGuide(function (list) {
       if (token !== loadToken) { return; }
+      loading = false;
       list = list || (guideCache && guideCache.list);     // fall back to the last good copy
       if (!list) {
         wantFocus = false;
@@ -327,7 +380,7 @@
         render();
         return;
       }
-      channelsReady(item, list, 'This list is empty');
+      channelsReady(item, guideList(item.key), guideEmpty(item.key));
     });
   }
 
@@ -335,11 +388,11 @@
   function loadChannels(force) {
     var item = left[li];
     clearTimeout(loadTimer);
-    if (!item || item.key === loadedKey) { return; }
+    if (!item || item.key === loadedKey || loading) { return; }
     if (item.type === 'retry' || item.type === 'wait') { return; }
-    if (item.type === 'fav') {
-      channelsReady(item, favList(), 'No favourites yet. Press the red button on a channel to add it.');
-      if (favsUseGuide() && !guideFresh()) { fetchGuide(syncGuide); }
+    if (item.type === 'fav' || item.type === 'recent') {
+      channelsReady(item, savedList(item.key), item.type === 'recent' ? 'Channels you watch will appear here.' : 'No favourites yet. Press the red button on a channel to add it.');
+      if (savedUsesGuide() && !guideFresh()) { fetchGuide(syncGuide); }
       return;
     }
     if (item.type === 'guide') { loadGuide(item); return; }
@@ -348,21 +401,42 @@
       render();
       return;
     }
-    var token = ++loadToken;
-    channelsEmptyText = 'Loading…';
-    render();
-    get(BASE + item.path, function (text) {
+    loading = true;
+    var urls = item.type === 'all' ? [BASE + 'iptv/index.m3u', FREE, COMBO] : [item.url || BASE + item.path];
+    var token = ++loadToken, catalog = Catalog.create(), index = 0, failed = 0;
+    // Parse one response at a time so only the merged rows survive between requests.
+    function next() {
       if (token !== loadToken) { return; }
-      channelsReady(item, M3U.parse(text), 'No channels listed here');
-    }, function (status) {
-      if (token !== loadToken) { return; }
-      wantFocus = false;
-      channelsEmptyText = status === 404 ? 'No channels listed here' : 'Could not load the channel list (network error). Press OK to retry.';
+      if (index === urls.length) {
+        loading = false;
+        if (!catalog.list.length) {
+          wantFocus = false;
+          channelsEmptyText = failed ? 'Could not load channels. Press OK to retry.' : 'No channels listed here';
+          render();
+          return;
+        }
+        channelsReady(item, catalog.list, '');
+        if (failed) { showStatus('Some playlists could not be loaded', 3000); }
+        return;
+      }
+      channelsEmptyText = urls.length > 1 ? 'Loading playlist ' + (index + 1) + ' of ' + urls.length + '…' : 'Loading…';
       render();
-    });
+      get(urls[index++], function (text) {
+        if (token !== loadToken) { return; }
+        var rows = M3U.parse(text, true);
+        if (!rows.length) { failed++; }
+        catalog.add(rows);
+        next();
+      }, function (status) {
+        if (status !== 404 || urls.length > 1) { failed++; }
+        next();
+      });
+    }
+    next();
   }
 
   function scheduleLoad() {           // debounce while scrolling through the left list
+    wantFocus = false;
     resetChannels('');
     loadTimer = setTimeout(function () { loadChannels(false); }, 400);
   }
@@ -374,7 +448,7 @@
     if (playing) { showStatus(added ? '★ Added to favourites' : 'Removed from favourites', 2000); return; }
     if (item && item.type === 'fav') {
       var keep = chi;
-      loaded = favList();
+      loaded = savedList(loadedKey);
       applyFilter(null);
       chi = Math.max(0, Math.min(keep, channels.length - 1));
       if (!channels.length) { focus = 'left'; channelsEmptyText = 'No favourites yet. Press the red button on a channel to add it.'; }
@@ -386,7 +460,7 @@
      bars and "now / next" along, and quietly fetch newer data when it is due. */
   function tick() {
     if (playing || searching || schedOpen) { return; }
-    if (!guideMode() && !(loadedKey === 'fav' && favsUseGuide())) { return; }
+    if (!guideMode() && !(savedMode() && savedUsesGuide())) { return; }
     if (!guideFresh()) { fetchGuide(syncGuide); }
     syncGuide();          // also applies data that arrived while an overlay was open
     renderChannels();
@@ -399,6 +473,7 @@
     searching = true;
     document.body.className = 'searching';
     var input = $('search');
+    input.placeholder = guideMode() ? 'Search channels or programmes' : 'Search channel name';
     input.value = query;
     input.focus();
   }
@@ -508,28 +583,50 @@
       try { webapis.avplay.close(); } catch (e2) { /* not open */ }
     } else {
       var v = $('html5video');
+      v.onplaying = v.onerror = null;
       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e3) { /* ignore */ }
     }
   }
 
+  var attempt = 0;
   function playFailed(token, why) {
     if (token !== playToken) { return; }
+    playToken++;
     closePlayer();
+    var alternatives = channels[chi].alternatives || [];
+    if (attempt < alternatives.length) {
+      var next = alternatives[attempt++], pending = playToken;
+      prepTimer = setTimeout(function () { if (pending === playToken) { openStream(next); } }, 0);
+      return;
+    }
     showStatus('Stream unavailable' + (why ? ' (' + why + ')' : '') + ' — press ▲▼ for another channel', 0);
   }
 
   function play() {
     var ch = channels[chi], item = left[li];
     if (!ch) { return; }
-    var token = ++playToken;
+    playToken++;
+    attempt = 0;
     playing = true;
     document.body.className = 'playing';
     safeStorage.setItem('wtv.left.' + mode, item.key);
     safeStorage.setItem('wtv.channel.' + item.key, ch.url);
     closePlayer();
     showBanner();
-    showStatus('Loading…', 0);
     screensaver(false);
+    openStream(ch);
+  }
+
+  function openStream(ch) {
+    var token = ++playToken, started = false;
+    function onStarted() {
+      if (token !== playToken || started) { return; }
+      started = true;
+      clearTimeout(prepTimer);
+      recent.remember(channels[chi]);
+      showStatus('', 0);
+    }
+    showStatus(attempt ? 'Trying alternative ' + attempt + '…' : 'Loading…', 0);
     prepTimer = setTimeout(function () { playFailed(token, 'timed out'); }, 20000);
 
     if (hasAv) {
@@ -540,6 +637,7 @@
         try { webapis.avplay.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX'); } catch (e0) { /* optional */ }
         if (ch.ua) { try { webapis.avplay.setStreamingProperty('USER_AGENT', ch.ua); } catch (e1) { /* optional */ } }
         webapis.avplay.setListener({
+          oncurrentplaytime: function (ms) { if (ms > 0) { onStarted(); } },
           onbufferingstart: function () { if (token === playToken) { showStatus('Buffering…', 0); } },
           onbufferingcomplete: function () { if (token === playToken) { showStatus('', 0); } },
           onerror: function (e) { playFailed(token, String(e).replace('PLAYER_ERROR_', '').toLowerCase()); },
@@ -547,8 +645,7 @@
         });
         webapis.avplay.prepareAsync(function () {
           if (token !== playToken) { return; }
-          clearTimeout(prepTimer);
-          try { webapis.avplay.play(); showStatus('', 0); } catch (e) { playFailed(token, 'play error'); }
+          try { webapis.avplay.play(); } catch (e) { playFailed(token, 'play error'); }
         }, function () { playFailed(token, 'cannot open'); });
       } catch (e) {
         playFailed(token, 'cannot open');
@@ -556,15 +653,16 @@
     } else {
       var v = $('html5video');
       v.className = 'on';
-      v.onplaying = function () { if (token === playToken) { clearTimeout(prepTimer); showStatus('', 0); } };
+      v.onplaying = onStarted;
       v.onerror = function () { playFailed(token, 'cannot open'); };
       v.src = ch.url;
-      v.play();
+      var promise = v.play();
+      if (promise) { promise.catch(function () { playFailed(token, 'play error'); }); }
     }
   }
 
   function stop() {
-    var item = left[li], keep = channels[chi] ? channels[chi].url : null;
+    var keep = channels[chi] ? channels[chi].url : null;
     playToken++;
     playing = false;
     closePlayer();
@@ -574,10 +672,11 @@
     $('banner').style.display = 'none';
     showStatus('', 0);
     document.body.className = '';
-    if (item && item.type === 'fav') {      // favourites may have changed while playing
-      loaded = favList();
+    if (savedMode()) {
+      loaded = savedList(loadedKey);
       applyFilter(keep);
     }
+    syncGuide();
     focus = channels.length ? 'channels' : 'left';
     render();
   }

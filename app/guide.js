@@ -76,12 +76,20 @@
     for (i = 0; i < data.channels.length; i++) {
       c = data.channels[i];
       if (!c || !c.url || !c.name) { continue; }
-      list.push({ name: String(c.name), group: groups[c.group] || '', logo: c.logo || '', country: c.country || '', ua: c.ua || '',
+      list.push({ name: String(c.name), genre: c.group || '', group: groups[c.group] || '', logo: c.logo || '', country: c.country || '', ua: c.ua || '',
                   url: String(c.url), subs: c.subs || '', guide: rows(c.guide) });
     }
     return list;
   }
 
-  var api = { parse: parse, indexAt: indexAt, nowNext: nowNext, upcoming: upcoming, progress: progress, hhmm: hhmm, titleOf: titleOf, searchText: searchText };
+  function section(list, key, t) {
+    return list.filter(function (ch) {
+      if (key === 'now') { return indexAt(ch.guide, t) >= 0; }
+      if (key === 'reality') { return ['crime', 'trash', 'reality_other'].indexOf(ch.genre) < 0; }
+      return ch.genre === key;
+    });
+  }
+
+  var api = { section: section, parse: parse, indexAt: indexAt, nowNext: nowNext, upcoming: upcoming, progress: progress, hhmm: hhmm, titleOf: titleOf, searchText: searchText };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; } else { root.Guide = api; }
 })(this);

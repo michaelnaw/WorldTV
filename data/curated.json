@@ -5,9 +5,9 @@
     {"id": "islands", "title": "Love & Temptation Island", "enabled": true},
     {"id": "reality", "title": "Reality & dating", "enabled": true},
     {"id": "lifestyle", "title": "Lifestyle reality", "enabled": true},
-    {"id": "trash", "title": "Talk & court shows", "enabled": false},
-    {"id": "crime", "title": "True crime", "enabled": false},
-    {"id": "reality_other", "title": "More reality", "enabled": false}
+    {"id": "trash", "title": "Talk & court shows", "enabled": true},
+    {"id": "crime", "title": "True crime", "enabled": true},
+    {"id": "reality_other", "title": "More reality", "enabled": true}
   ],
   "channels": [
     {"name": "Love Island UK", "genre": "islands", "url": "https://jmp2.uk/plu-62bed7cb3279cb0007735327.m3u8", "logo": "https://images.pluto.tv/channels/62bed7cb3279cb0007735327/colorLogoPNG_1760363255404.png", "country": "DK", "subs": "Danish", "guide": {"feed": "PlutoTV/dk", "id": "62bed7cb3279cb0007735327"}, "about": "Love Island UK"},

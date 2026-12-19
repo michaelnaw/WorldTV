@@ -29,6 +29,7 @@ body.searching #hint { display: none; }
 .row .star { color: #f5d90a; width: 44px; flex-shrink: 0; }
 .row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .row .sub { color: #8a8d92; font-size: 24px; margin-left: 20px; flex-shrink: 0; }
+#listChannels .sub { max-width: 58%; overflow: hidden; text-overflow: ellipsis; }
 .row.sel { background: #2a2d33; }
 .col.active .row.sel { background: #64d2ff; color: #101216; }
 .col.active .row.sel .sub { color: #2a586b; }

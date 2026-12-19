@@ -9,6 +9,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { programmes, channelIds, generatedAt } = require('./lib/xmltv');
 const { buildOutput } = require('./lib/build');
+const { publishLanguages } = require('./lib/languages');
 
 const FEED_BASE = 'https://i.mjh.nz/';
 const UA = 'Mozilla/5.0 (compatible; guide-builder)';
@@ -109,6 +110,7 @@ async function main() {
   if (!data.channels.length) { throw new Error('no channels left; keeping the previous published data'); }
 
   fs.mkdirSync(outDir, { recursive: true });
+  try { await publishLanguages(outDir); } catch (e) { warnings.push(`Language menu unavailable: ${e.message}`); }
   const json = JSON.stringify(data);
   fs.writeFileSync(path.join(outDir, 'reality.json'), json);
   const when = new Date(now * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
